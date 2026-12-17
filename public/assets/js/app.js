@@ -225,6 +225,7 @@ async function renderFilmDetail(root, slug) {
       throw new Error("Unexpected film response. Please try again.");
     }
     const f = { ...record };
+    const websites = await apiRequest("/api/viewing-websites").catch(()=>({items:[]}));
     for (const key of ["directors", "cast", "genres", "viewingLinks"]) {
       if (!Array.isArray(f[key])) f[key] = [];
     }
@@ -257,6 +258,7 @@ async function renderFilmDetail(root, slug) {
 
           <div class="space-y-4 pt-4 border-t hairline">
             <h2 class="editorial-serif text-3xl text-bone">Where to Watch</h2>
+            ${(websites.items || []).length ? `<div class="border hairline p-4 space-y-3"><h3 class="editorial-serif text-xl">Viewing websites</h3><p class="text-xs text-ash">Search these authorized services for this title. Availability varies by region. External sites may display browsing advertisements; Brave or Opera may help reduce intrusive ads.</p>${websites.items.map(w=>`<a class="block text-brass" href="${esc(w.url)}" target="_blank" rel="noopener noreferrer">${esc(w.name)} ↗</a>`).join("")}</div>` : ""}
             ${f.viewingLinks.length ? `
               <div class="border hairline divide-y divide-white/10 bg-slatepaper">
                 <p class="text-xs text-ash">External websites may display advertisements. Brave or Opera may help reduce intrusive browsing ads.</p>
@@ -416,6 +418,7 @@ async function renderAdmin(root) {
       apiRequest("/api/admin/submissions"),
       apiRequest("/api/admin/reports"),
     ]);
+    const websites = await apiRequest("/api/viewing-websites").catch(()=>({items:[],unavailable:true}));
     const st = { ...statsRes, draftFilms: filmsRes.items.filter(f => f.status === 'draft').length };
     root.innerHTML = `
       <div class="max-w-[1440px] mx-auto px-4 sm:px-8 py-12 space-y-8">
@@ -478,6 +481,7 @@ async function renderAdmin(root) {
           </div>
         </div>
 
+        <section class="border hairline bg-slatepaper p-6 space-y-4"><h2 class="editorial-serif text-3xl">Viewing Websites</h2><p class="text-xs">Shared across all movie pages. Authorized services only.</p>${websites.unavailable ? `<p>Database setup required.</p>` : `<div>${websites.items.map(w=>`<div class="p-2 border hairline">${esc(w.name)} · ${esc(w.url)} <button data-global-remove="${esc(w.id)}" class="text-vermilion">Remove</button></div>`).join("")}</div><form id="global-website" class="space-y-2"><input required name="name" placeholder="Website name" class="w-full p-2"/><input required name="url" type="url" placeholder="HTTPS website URL" class="w-full p-2"/><label class="block text-xs"><input required type="checkbox" name="authorized"/> Authorized viewing service</label><button class="px-4 py-2 bg-bone text-obsidian">Save website</button></form>`}</section>
         <section class="border hairline bg-slatepaper p-6 space-y-4">
           <h2 class="editorial-serif text-3xl">Manage archive</h2>
           <input id="manage-search" placeholder="Search films by title or year" class="w-full px-3 py-2 text-sm" />
@@ -493,6 +497,8 @@ async function renderAdmin(root) {
       </div>`;
 
 
+    root.querySelector("#global-website")?.addEventListener("submit",async e=>{e.preventDefault();try{await apiRequest("/api/viewing-websites",{method:"POST",body:JSON.stringify({...Object.fromEntries(new FormData(e.target)),authorized:e.target.elements.authorized.checked})});renderAdmin(root);}catch(err){toast(err.message,"error");}});
+    root.querySelectorAll("[data-global-remove]").forEach(b=>b.addEventListener("click",async()=>{if(!confirm("Remove website from all films?"))return;try{await apiRequest("/api/viewing-websites?id="+encodeURIComponent(b.dataset.globalRemove),{method:"DELETE"});renderAdmin(root);}catch(err){toast(err.message,"error");}}));
     const manageList = root.querySelector("#manage-list");
     const editor = root.querySelector("#manage-editor");
     const films = filmsRes.items;
