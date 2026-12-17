@@ -393,7 +393,7 @@ async function renderAdmin(root) {
       apiRequest("/api/admin/submissions"),
       apiRequest("/api/admin/reports"),
     ]);
-    const st = statsRes.stats;
+    const st = { ...statsRes, draftFilms: filmsRes.items.filter(f => f.status === 'draft').length };
     root.innerHTML = `
       <div class="max-w-[1440px] mx-auto px-4 sm:px-8 py-12 space-y-8">
         <div class="flex justify-between items-end border-b hairline pb-6">
@@ -440,9 +440,9 @@ async function renderAdmin(root) {
           </form>
 
           <div class="border hairline bg-slatepaper p-6 space-y-4">
-            <div class="mono-meta text-[10px] text-brass">MODERATION QUEUE (${subsRes.submissions.length})</div>
+            <div class="mono-meta text-[10px] text-brass">MODERATION QUEUE (${subsRes.items.length})</div>
             <div class="space-y-3 max-h-72 overflow-y-auto">
-              ${subsRes.submissions.map((s) => `
+              ${subsRes.items.map((s) => `
                 <div class="p-3 border hairline bg-obsidian text-xs space-y-2">
                   <div class="flex justify-between"><strong>${esc(s.title)} (${s.release_year})</strong><span class="mono-meta text-[10px] text-brass">${esc(s.status)}</span></div>
                   <p class="text-ash">${esc(s.reason)}</p>
@@ -480,7 +480,7 @@ async function renderAdmin(root) {
     });
     root.querySelectorAll("[data-sub-act]").forEach((btn) => btn.addEventListener("click", async () => {
       try {
-        await apiRequest("/api/admin/submissions", { method: "PATCH", body: JSON.stringify({ id: btn.dataset.subId, action: btn.dataset.subAct }) });
+        await apiRequest("/api/admin/submissions", { method: "PATCH", body: JSON.stringify({ id: btn.dataset.subId, status: btn.dataset.subAct === 'approve' ? 'approved' : 'rejected' }) });
         toast(`Submission ${btn.dataset.subAct}d.`);
         renderAdmin(root);
       } catch (err) { toast(err.message, "error"); }
