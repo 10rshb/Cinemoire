@@ -469,7 +469,7 @@ async function renderAdmin(root) {
 
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
           <form id="admin-add-film" class="border hairline bg-slatepaper p-6 space-y-3">
-            <div class="mono-meta text-[10px] text-brass">ADD FILM TO ARCHIVE</div>
+            <div class="mono-meta text-[10px] text-brass">ADD FILM TO ARCHIVE</div><button type="button" id="tmdb-search" class="px-3 py-2 border hairline text-xs">FIND MOVIE METADATA</button><select id="tmdb-results" aria-label="Select matching movie" class="hidden w-full px-3 py-2 text-xs"></select><p class="text-xs text-ash">This product uses the TMDB API but is not endorsed or certified by TMDB. <a href="https://www.themoviedb.org/" target="_blank" rel="noopener">TMDB</a></p>
             <div class="grid grid-cols-3 gap-2">
               <input name="title" required placeholder="Title *" class="col-span-2 px-3 py-2 text-xs" />
               <input name="releaseYear" type="number" placeholder="Year" class="px-3 py-2 text-xs" />
@@ -575,10 +575,26 @@ async function renderAdmin(root) {
       toast("Signed out.");
       renderAdmin(root);
     });
+    const movieForm=document.getElementById("admin-add-film");
+    const matches=document.getElementById("tmdb-results");
+    document.getElementById("tmdb-search")?.addEventListener("click",async()=>{
+      try{
+        const q=movieForm.elements.title.value.trim();if(!q)throw new Error("Enter a movie title first.");
+        const data=await apiRequest("/api/admin/metadata?q="+encodeURIComponent(q));
+        matches.replaceChildren(new Option("Select matching movie",""));
+        for(const item of data.items||[])matches.add(new Option(item.title+" ("+item.year+")",item.id));
+        matches.classList.remove("hidden");if(!data.items?.length)toast("No matching movies found.");
+      }catch(err){toast(err.message,"error");}
+    });
+    matches?.addEventListener("change",async()=>{
+      if(!matches.value)return;
+      try{const d=await apiRequest("/api/admin/metadata?id="+encodeURIComponent(matches.value));for(const [k,v] of Object.entries(d)){if(movieForm.elements.namedItem(k)&&v!=="")movieForm.elements.namedItem(k).value=v;}toast("Metadata loaded. Review before saving.");}catch(err){toast(err.message,"error");}
+    });
     document.getElementById("admin-add-film")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const body = Object.fromEntries(new FormData(e.target).entries());
       try {
+        body.genres=body.genre;
         const created = await apiRequest("/api/admin/films", { method: "POST", body: JSON.stringify(body) });
         toast(`Saved "${body.title}" (${created.status})`);
         renderAdmin(root);
