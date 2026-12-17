@@ -3,7 +3,7 @@ import { jsonResponse, errorResponse } from "../../_lib/http.js";
 export async function onRequestGet({ env }) {
   try {
     const res = await env.DB.prepare(`
-      SELECT c.*, COUNT(cf.film_id) AS film_count
+      SELECT c.*, COUNT(f.id) AS film_count
       FROM collections c
       LEFT JOIN collection_films cf ON cf.collection_id = c.id
       LEFT JOIN films f ON f.id = cf.film_id AND f.status = 'published'

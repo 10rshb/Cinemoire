@@ -233,3 +233,65 @@ test("Cloudflare SSR /films/[slug] injects schema.org/Movie JSON-LD and /sitemap
   assert.match(xml, /\/films\/stalker-1979/);
   assert.match(xml, /\/collections\/existential-cinema/);
 });
+
+ 
+// Regression: use the real public API handlers and browser rendering functions.
+test("Collections API contract renders list, homepage, filter, detail, and empty/error states", async () => {
+  const vm = await import("node:vm");
+  const { onRequestGet: listGet } = await import("../functions/api/collections/index.js");
+  const { onRequestGet: detailGet } = await import("../functions/api/collections/[slug].js");
+  const collection = { id: "c1", slug: "world-cinema", title: "World Cinema", subtitle: "A journey", description: "Films across borders", film_count: 1 };
+  const film = { id: "f1", slug: "close-up", title: "Close-Up", release_year: 1990, language: "Persian", country: "Iran", runtime_minutes: 98, synopsis: "A film", spine_number: 1 };
+  const DB = createMockD1({
+    first(sql, args) { return args[0] === collection.slug ? collection : null; },
+    all(sql) {
+      if (sql.includes("FROM collections c")) { assert.match(sql, /COUNT\(f\.id\)/); return [collection]; }
+      if (sql.includes("JOIN collection_films")) return [film];
+      return [];
+    },
+  });
+  const list = await (await listGet({ env: { DB } })).json();
+  const detail = await (await detailGet({ env: { DB }, params: { slug: collection.slug } })).json();
+  assert.equal(list.items[0].filmCount, 1);
+  assert.equal(detail.title, collection.title);
+  assert.equal(detail.films[0].title, film.title);
+  const source = fs.readFileSync(new URL("../public/assets/js/app.js", import.meta.url), "utf8");
+  const browserCode = source.slice(0, source.indexOf('document.addEventListener("click"')).replace(/^import .*;$/gm, "");
+  let mode = "normal";
+  const root = { innerHTML: "", querySelector() { return null; }, querySelectorAll() { return []; } };
+  const ctx = vm.createContext({
+    localStorage: { getItem() { return null; } },
+    document: { getElementById() { return null; } },
+    URLSearchParams, hydratePosters() {}, getCachedPoster() {},
+    async apiRequest(path) {
+      if (mode === "error") throw new Error("Service unavailable");
+      if (path === "/api/collections") return mode === "empty" ? { items: [] } : mode === "malformed" ? {} : list;
+      if (path.startsWith("/api/collections/")) return mode === "empty" ? { ...detail, films: [] } : detail;
+      if (path.startsWith("/api/films?")) return { items: detail.films, total: 1, page: 1, totalPages: 1 };
+      throw new Error("Unexpected URL " + path);
+    },
+    root
+  });
+  vm.runInContext(browserCode, ctx);
+  for (const [call, expected] of [
+    ["renderCollections(root)", /World Cinema/],
+    ["renderHome(root)", /World Cinema/],
+    ["renderCatalogue(root)", /World Cinema/],
+    ['renderCollections(root, "world-cinema")', /Close-Up/]
+  ]) {
+    await vm.runInContext(call, ctx);
+    assert.match(root.innerHTML, expected);
+  }
+  mode = "empty";
+  await vm.runInContext("renderCollections(root)", ctx);
+  assert.match(root.innerHTML, /No editorial collections/);
+  await vm.runInContext('renderCollections(root, "world-cinema")', ctx);
+  assert.match(root.innerHTML, /No films are currently filed/);
+  mode = "malformed";
+  await vm.runInContext("renderCollections(root)", ctx);
+  assert.match(root.innerHTML, /Unexpected collections response/);
+  mode = "error";
+  await vm.runInContext("renderCollections(root)", ctx);
+  assert.match(root.innerHTML, /Service unavailable/);
+  assert.match(root.innerHTML, /Try again/);
+});

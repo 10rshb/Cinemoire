@@ -57,6 +57,12 @@ function posterHtml(f) {
     </div>`;
 }
 
+function readCollections(data) {
+  const collections = data?.items ?? data?.collections;
+  if (!Array.isArray(collections)) throw new Error("Unexpected collections response.");
+  return collections;
+}
+
 function filmCard(f) {
   const saved = state.watchlist.some((x) => x.slug === f.slug);
   return `
@@ -88,7 +94,7 @@ async function renderHome(root) {
     ]);
     const films = filmsRes.items || [];
     const featured = films.find((f) => f.isFeatured) || films[0];
-    const collections = colsRes.collections || [];
+    const collections = readCollections(colsRes);
 
     root.innerHTML = `
       ${featured ? `
@@ -171,7 +177,7 @@ async function renderCatalogue(root) {
           </select>
           <select name="collection" class="px-3 py-2 text-xs">
             <option value="">Collection: All</option>
-            ${(colsRes.collections || []).map((c) => `<option value="${esc(c.slug)}" ${f.collection === c.slug ? "selected" : ""}>${esc(c.title)}</option>`).join("")}
+            ${readCollections(colsRes).map((c) => `<option value="${esc(c.slug)}" ${f.collection === c.slug ? "selected" : ""}>${esc(c.title)}</option>`).join("")}
           </select>
           <select name="viewingType" class="px-3 py-2 text-xs">
             <option value="">Viewing: All</option>
@@ -267,23 +273,27 @@ async function renderFilmDetail(root, slug) {
 }
 
 async function renderCollections(root, slug = null) {
+  root.innerHTML = `<div role="status" class="p-20 text-center text-sm text-ash">Loading ${slug ? "collection" : "collections"}…</div>`;
   try {
     if (!slug) {
-      const { collections } = await apiRequest("/api/collections");
+      const collections = readCollections(await apiRequest("/api/collections"));
       root.innerHTML = `
         <div class="max-w-[1440px] mx-auto px-4 sm:px-8 py-12 space-y-8">
           <h1 class="editorial-serif text-5xl text-bone">Editorial Collections</h1>
           <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-            ${collections.map((c) => `
+            ${collections.length ? collections.map((c) => `
               <a href="/collections/${esc(c.slug)}" data-link class="p-6 border hairline bg-slatepaper hover:border-brass space-y-3">
                 <div class="mono-meta text-[10px] text-brass">${c.filmCount} FILMS</div>
                 <h2 class="editorial-serif text-3xl text-bone">${esc(c.title)}</h2>
                 <p class="text-xs text-ash">${esc(c.description || c.subtitle)}</p>
-              </a>`).join("")}
+              </a>`).join("") : `<p class="md:col-span-3 p-8 border hairline text-ash">No editorial collections are available yet.</p>`}
           </div>
         </div>`;
     } else {
-      const { collection: c, films } = await apiRequest(`/api/collections/${encodeURIComponent(slug)}`);
+      const data = await apiRequest(`/api/collections/${encodeURIComponent(slug)}`);
+      const c = data?.collection ?? data;
+      const films = data?.films;
+      if (!c || typeof c.title !== "string" || !Array.isArray(films)) throw new Error("Unexpected collection response.");
       root.innerHTML = `
         <div class="max-w-[1440px] mx-auto px-4 sm:px-8 py-12 space-y-8">
           <a href="/collections" data-link class="mono-meta text-xs text-ash">← ALL COLLECTIONS</a>
@@ -298,7 +308,8 @@ async function renderCollections(root, slug = null) {
       hydratePosters();
     }
   } catch (err) {
-    root.innerHTML = `<div class="p-20 text-center text-sm text-vermilion">${esc(err.message)}</div>`;
+    root.innerHTML = `<div role="alert" class="p-20 text-center text-sm text-vermilion"><p>${esc(err.message)}</p><button type="button" id="retry-collections" class="mt-4 px-4 py-2 border hairline text-bone">Try again</button></div>`;
+    root.querySelector("#retry-collections")?.addEventListener("click", () => renderCollections(root, slug));
   }
 }
 
@@ -543,7 +554,7 @@ async function renderAdmin(root) {
 
 function render() {
   const root = document.getElementById("app-root");
-  const path = window.location.pathname;
+  const path = window.location.pathname.replace(/\/+$/, "") || "/";
   document.getElementById("mobile-drawer")?.classList.add("hidden");
   if (path === "/" || path === "/index.html") renderHome(root);
   else if (path === "/films") renderCatalogue(root);
