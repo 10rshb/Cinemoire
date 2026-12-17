@@ -1,0 +1,9 @@
+name = "cinemoire"
+compatibility_date = "2025-01-15"
+pages_build_output_dir = "public"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "cinemoire-db"
+database_id = "921c521b-151c-4b7c-a850-729f87220b3b"
+migrations_dir = "migrations"
