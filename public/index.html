@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- SEO_HEAD_START -->
+  <title>Cinémoire — Cinema worth remembering.</title>
+  <meta name="description" content="Cinémoire is an independent digital cinema archive for discovering films across genres, moods, and world cinema." />
+  <meta property="og:title" content="Cinémoire — Cinema worth remembering." />
+  <meta property="og:description" content="An independent digital cinema archive." />
+  <meta property="og:type" content="website" />
+  <!-- SEO_HEAD_END -->
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            obsidian: '#0B0B0C',
+            slatepaper: '#131316',
+            elevated: '#1A1A1E',
+            bone: '#ECE9E2',
+            ash: '#A09C94',
+            dim: '#6E6B64',
+            vermilion: '#C85A32',
+            brass: '#C2A267',
+          }
+        }
+      }
+    };
+  </script>
+  <link rel="stylesheet" href="/assets/css/app.css" />
+</head>
+<body class="bg-obsidian text-bone min-h-screen flex flex-col selection:bg-vermilion selection:text-bone">
+  <a href="#app-root" class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 bg-bone text-obsidian px-4 py-2 text-xs mono-meta">Skip to main content</a>
+
+  <div class="bg-slatepaper border-b hairline text-[11px] mono-meta text-ash px-4 sm:px-8 py-2 flex flex-wrap items-center justify-between gap-2">
+    <div class="flex items-center gap-2.5">
+      <span class="inline-block w-1.5 h-1.5 bg-brass"></span>
+      <span>CINÉMOIRE · CINEMA WORTH REMEMBERING · AN INDEPENDENT DIGITAL CINEMA ARCHIVE</span>
+    </div>
+    <button id="btn-random-top" type="button" class="text-bone hover:text-brass transition-colors underline underline-offset-4 decoration-white/20">
+      RANDOM FILM ↗
+    </button>
+  </div>
+
+  <header class="sticky top-0 z-40 bg-obsidian/92 backdrop-blur-md border-b hairline">
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-8">
+        <a href="/" data-link class="flex items-baseline gap-2.5 group" aria-label="Cinémoire Home">
+          <span class="editorial-serif text-2xl sm:text-3xl font-semibold tracking-tight text-bone group-hover:text-brass transition-colors">Cinémoire</span>
+          <span class="mono-meta text-[10px] text-dim uppercase hidden sm:inline">ARCHIVE</span>
+        </a>
+        <nav class="hidden lg:flex items-center gap-6 text-[13px]" aria-label="Primary navigation">
+          <a href="/" data-link data-nav="home" class="nav-link text-ash hover:text-bone py-1">Journal</a>
+          <a href="/films" data-link data-nav="films" class="nav-link text-ash hover:text-bone py-1">Catalogue</a>
+          <a href="/collections" data-link data-nav="collections" class="nav-link text-ash hover:text-bone py-1">Collections</a>
+          <a href="/watchlist" data-link data-nav="watchlist" class="nav-link text-ash hover:text-bone py-1 flex items-center gap-1.5">
+            Watchlist <span id="nav-watchlist-count" class="mono-meta text-[10px] px-1.5 py-0.5 bg-elevated border hairline text-brass">0</span>
+          </a>
+          <a href="/suggest" data-link data-nav="suggest" class="nav-link text-ash hover:text-bone py-1">Suggest</a>
+        </nav>
+      </div>
+      <div class="flex items-center gap-3">
+        <a href="/admin" data-link data-nav="admin" class="nav-link mono-meta text-[11px] uppercase px-3 py-1.5 border hairline text-ash hover:text-bone">Admin</a>
+        <button id="btn-mobile-menu" type="button" class="lg:hidden px-2.5 py-1.5 border hairline text-xs mono-meta text-bone" aria-expanded="false" aria-label="Toggle menu">MENU</button>
+      </div>
+    </div>
+    <div id="mobile-drawer" class="hidden lg:hidden bg-slatepaper border-t hairline px-4 py-4 space-y-2 text-sm">
+      <a href="/" data-link class="block py-2 border-b hairline text-bone">Journal</a>
+      <a href="/films" data-link class="block py-2 border-b hairline text-bone">Catalogue</a>
+      <a href="/collections" data-link class="block py-2 border-b hairline text-bone">Collections</a>
+      <a href="/watchlist" data-link class="block py-2 border-b hairline text-bone">Watchlist</a>
+      <a href="/suggest" data-link class="block py-2 border-b hairline text-bone">Suggest a Film</a>
+      <a href="/admin" data-link class="block py-2 text-ash">Administrator Dashboard</a>
+    </div>
+  </header>
+
+  <main id="app-root" class="flex-1 w-full"></main>
+
+  <footer class="border-t hairline bg-slatepaper mt-20">
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-8 py-12 grid grid-cols-1 md:grid-cols-12 gap-8">
+      <div class="md:col-span-6 space-y-3">
+        <div class="editorial-serif text-3xl text-bone">Cinémoire</div>
+        <p class="text-sm text-ash max-w-md">Cinema worth remembering. An independent digital cinema archive powered by Cloudflare.</p>
+        <p class="mono-meta text-[10px] text-dim">CINÉMOIRE IS A DISCOVERY AND INDEXING PLATFORM. IT DOES NOT HOST COPYRIGHTED VIDEO OR FACILITATE UNAUTHORIZED STREAMING.</p>
+      </div>
+      <div class="md:col-span-3 space-y-2 text-sm">
+        <div class="mono-meta text-[10px] text-dim uppercase mb-2">Explore</div>
+        <div><a href="/films" data-link class="text-ash hover:text-bone">Catalogue</a></div>
+        <div><a href="/collections" data-link class="text-ash hover:text-bone">Editorial Collections</a></div>
+        <div><a href="/watchlist" data-link class="text-ash hover:text-bone">Guest Watchlist</a></div>
+      </div>
+      <div class="md:col-span-3 space-y-2 text-sm">
+        <div class="mono-meta text-[10px] text-dim uppercase mb-2">Participate</div>
+        <div><a href="/suggest" data-link class="text-ash hover:text-bone">Suggest a Film</a></div>
+        <div><a href="/admin" data-link class="text-ash hover:text-bone">Curator Console</a></div>
+      </div>
+    </div>
+  </footer>
+
+  <div id="modal-backdrop" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto" role="dialog" aria-modal="true">
+    <div id="modal-panel" class="w-full max-w-2xl bg-slatepaper border hairline-strong max-h-[90vh] overflow-y-auto"></div>
+  </div>
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
+
+  <script type="module" src="/assets/js/app.js"></script>
+</body>
+</html>

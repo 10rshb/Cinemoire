@@ -1,0 +1,535 @@
+import { apiRequest } from "./api.js";
+import { hydratePosters, getCachedPoster } from "./posters.js";
+
+const WL_KEY = "cinemoire_guest_watchlist_v1";
+const state = {
+  watchlist: (() => { try { return JSON.parse(localStorage.getItem(WL_KEY) || "[]"); } catch { return []; } })(),
+  filters: { q: "", genre: "", language: "", country: "", collection: "", viewingType: "", maxRuntime: "", sort: "spine-asc", page: 1 },
+  admin: null,
+  adminTab: "overview",
+};
+
+const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const fmtTime = (m) => { const n = Number(m); return n ? (Math.floor(n / 60) ? `${Math.floor(n / 60)}h ${n % 60}m` : `${n}m`) : "—"; };
+
+function toast(msg, type = "info") {
+  const c = document.getElementById("toast-container");
+  if (!c) return;
+  const el = document.createElement("div");
+  el.className = `pointer-events-auto bg-slatepaper border ${type === "error" ? "border-vermilion" : "border-brass"} px-4 py-3 text-xs text-bone shadow-xl`;
+  el.textContent = msg;
+  c.appendChild(el);
+  setTimeout(() => el.remove(), 3200);
+}
+
+function saveWatchlist() {
+  try { localStorage.setItem(WL_KEY, JSON.stringify(state.watchlist)); } catch {}
+  const el = document.getElementById("nav-watchlist-count");
+  if (el) el.textContent = String(state.watchlist.length);
+}
+
+function toggleWatchlist(film) {
+  const exists = state.watchlist.some((x) => x.slug === film.slug);
+  state.watchlist = exists ? state.watchlist.filter((x) => x.slug !== film.slug) : [film, ...state.watchlist];
+  saveWatchlist();
+  toast(exists ? "Removed from guest watchlist" : "Saved to guest watchlist");
+  render();
+}
+
+function navigate(path) {
+  if (window.location.pathname !== path) window.history.pushState({}, "", path);
+  render();
+  window.scrollTo({ top: 0, behavior: "instant" });
+}
+
+function posterHtml(f) {
+  const src = f.posterUrl || getCachedPoster(f.id);
+  return `
+    <div class="poster-frame w-full" data-poster-slot="${esc(f.id)}" data-title="${esc(f.title)}" data-year="${esc(f.releaseYear)}" ${src ? 'data-loaded="1"' : ""}>
+      <div class="absolute top-2 left-2 z-10 px-1.5 py-0.5 bg-obsidian/85 border hairline mono-meta text-[9px] text-bone">NO. ${esc(f.spineNumber || "000")}</div>
+      ${src
+        ? `<img src="${esc(src)}" alt="${esc(f.title)} official poster" referrerpolicy="no-referrer" loading="lazy" class="poster-art w-full h-full object-cover" />`
+        : `<div class="w-full h-full flex flex-col justify-between p-4 bg-slatepaper">
+             <div class="mt-6 mono-meta text-[9px] text-dim text-center">${esc((f.directors || []).join(", ").toUpperCase())}</div>
+             <div class="editorial-serif text-xl text-center text-bone">${esc(f.title)}</div>
+             <div class="mono-meta text-[9px] text-brass text-center">${esc(f.releaseYear)} · ${esc(f.country)}</div>
+           </div>`}
+    </div>`;
+}
+
+function filmCard(f) {
+  const saved = state.watchlist.some((x) => x.slug === f.slug);
+  return `
+    <article class="poster-card group flex flex-col">
+      <a href="/films/${esc(f.slug)}" data-link class="block">${posterHtml(f)}</a>
+      <div class="pt-3 flex-1 flex flex-col justify-between gap-2">
+        <div>
+          <div class="mono-meta text-[10px] text-dim flex justify-between">
+            <span>${esc(f.releaseYear)} · ${esc(f.language.split("/")[0].trim().toUpperCase())}</span>
+            <span>${esc(f.runtimeMinutes)}M</span>
+          </div>
+          <a href="/films/${esc(f.slug)}" data-link class="block mt-1 editorial-serif text-xl leading-tight text-bone group-hover:text-brass">${esc(f.title)}</a>
+          <div class="text-xs text-ash mt-0.5">${esc((f.directors || []).join(", "))}</div>
+        </div>
+        <div class="pt-2 border-t hairline flex justify-between items-center text-[10px] mono-meta">
+          <span class="text-dim truncate">${esc((f.genres || [])[0] || "Cinema")}</span>
+          <button type="button" data-wl-slug="${esc(f.slug)}" data-wl-title="${esc(f.title)}" data-wl-year="${esc(f.releaseYear)}" data-wl-id="${esc(f.id)}" class="${saved ? "text-brass" : "text-dim hover:text-bone"}">${saved ? "★ SAVED" : "+ LIST"}</button>
+        </div>
+      </div>
+    </article>`;
+}
+
+async function renderHome(root) {
+  root.innerHTML = `<div class="max-w-[1440px] mx-auto px-4 sm:px-8 py-20 mono-meta text-xs text-dim">LOADING ARCHIVE...</div>`;
+  try {
+    const [filmsRes, colsRes] = await Promise.all([
+      apiRequest("/api/films?limit=12&sort=recent"),
+      apiRequest("/api/collections"),
+    ]);
+    const films = filmsRes.items || [];
+    const featured = films.find((f) => f.isFeatured) || films[0];
+    const collections = colsRes.collections || [];
+
+    root.innerHTML = `
+      ${featured ? `
+        <section class="relative border-b hairline overflow-hidden">
+          <div class="absolute inset-0">
+            <img src="/assets/img/hero-zone.jpg" alt="Cinémoire featured cinema still" class="w-full h-full object-cover opacity-45" />
+            <div class="absolute inset-0 bg-gradient-to-t from-obsidian via-obsidian/70 to-obsidian/35"></div>
+          </div>
+          <div class="relative max-w-[1440px] mx-auto px-4 sm:px-8 py-16 sm:py-24 max-w-4xl space-y-5">
+            <div class="mono-meta text-[11px] text-brass">FEATURED SCREENING · SPINE NO. ${esc(featured.spineNumber)} · ${esc(featured.releaseYear)}</div>
+            <h1 class="editorial-serif text-5xl sm:text-7xl text-bone leading-none">${esc(featured.title)}</h1>
+            <p class="text-sm text-ash">${esc((featured.directors || []).join(", "))} · ${esc(featured.country)} · ${fmtTime(featured.runtimeMinutes)}</p>
+            <p class="text-base text-bone/85 max-w-2xl leading-relaxed">${esc(featured.editorialNote || featured.synopsis)}</p>
+            <div class="flex flex-wrap gap-3 pt-2">
+              <a href="/films/${esc(featured.slug)}" data-link class="px-6 py-3 bg-bone text-obsidian mono-meta text-xs hover:bg-brass">OPEN FILM DOSSIER →</a>
+              <a href="/films" data-link class="px-5 py-3 border hairline text-bone mono-meta text-xs hover:border-brass">BROWSE ALL (${filmsRes.total})</a>
+            </div>
+          </div>
+        </section>` : ""}
+
+      <section class="max-w-[1440px] mx-auto px-4 sm:px-8 py-14 border-b hairline">
+        <div class="flex justify-between items-end mb-8">
+          <div>
+            <div class="mono-meta text-[10px] text-brass">RECENTLY ADDED</div>
+            <h2 class="editorial-serif text-4xl text-bone">Latest in the Archive</h2>
+          </div>
+          <a href="/films" data-link class="mono-meta text-xs text-ash hover:text-bone">VIEW CATALOGUE →</a>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-5">${films.slice(0, 6).map(filmCard).join("")}</div>
+      </section>
+
+      <section class="max-w-[1440px] mx-auto px-4 sm:px-8 py-16">
+        <div class="mono-meta text-[10px] text-brass mb-1">EDITORIAL DISCOVERY</div>
+        <h2 class="editorial-serif text-4xl text-bone mb-8">Curated Collections</h2>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 border-t border-l hairline">
+          ${collections.map((c, i) => `
+            <a href="/collections/${esc(c.slug)}" data-link class="p-6 border-r border-b hairline hover:bg-slatepaper transition-colors flex flex-col justify-between gap-4">
+              <div>
+                <div class="mono-meta text-[10px] text-dim flex justify-between mb-2">
+                  <span>INDEX ${String(i + 1).padStart(2, "0")}</span>
+                  <span class="text-brass">${c.filmCount} FILMS</span>
+                </div>
+                <h3 class="editorial-serif text-2xl text-bone">${esc(c.title)}</h3>
+                <p class="text-xs text-ash mt-2">${esc(c.subtitle)}</p>
+              </div>
+              <span class="mono-meta text-[10px] text-dim">EXPLORE →</span>
+            </a>`).join("")}
+        </div>
+      </section>`;
+    hydratePosters();
+  } catch (err) {
+    root.innerHTML = `<div class="max-w-xl mx-auto px-4 py-24 text-center space-y-3"><div class="mono-meta text-xs text-vermilion">DATABASE CONNECTION ERROR</div><p class="text-sm text-ash">${esc(err.message)}</p></div>`;
+  }
+}
+
+async function renderCatalogue(root) {
+  root.innerHTML = `<div class="max-w-[1440px] mx-auto px-4 sm:px-8 py-16 mono-meta text-xs text-dim">QUERYING CATALOGUE...</div>`;
+  const f = state.filters;
+  const params = new URLSearchParams();
+  Object.entries(f).forEach(([k, v]) => { if (v) params.set(k, String(v)); });
+  params.set("limit", "24");
+
+  try {
+    const [res, colsRes] = await Promise.all([apiRequest(`/api/films?${params}`), apiRequest("/api/collections")]);
+    root.innerHTML = `
+      <div class="max-w-[1440px] mx-auto px-4 sm:px-8 py-12 space-y-8">
+        <div class="flex flex-wrap justify-between items-end gap-4 pb-6 border-b hairline">
+          <div>
+            <div class="mono-meta text-[10px] text-brass">COMPLETE CATALOGUE</div>
+            <h1 class="editorial-serif text-5xl text-bone">Film Archive</h1>
+          </div>
+          <div class="mono-meta text-xs text-ash">${res.total} MATCHING FILMS · PAGE ${res.page} OF ${res.totalPages}</div>
+        </div>
+
+        <form id="cat-filter-form" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 pb-6 border-b hairline">
+          <input name="q" value="${esc(f.q)}" placeholder="Title, director, cast, language..." class="lg:col-span-2 px-3 py-2 text-sm" />
+          <select name="genre" class="px-3 py-2 text-xs">
+            <option value="">Genre: All</option>
+            ${(res.facets?.genres || []).map((g) => `<option value="${esc(g)}" ${f.genre === g ? "selected" : ""}>${esc(g)}</option>`).join("")}
+          </select>
+          <select name="collection" class="px-3 py-2 text-xs">
+            <option value="">Collection: All</option>
+            ${(colsRes.collections || []).map((c) => `<option value="${esc(c.slug)}" ${f.collection === c.slug ? "selected" : ""}>${esc(c.title)}</option>`).join("")}
+          </select>
+          <select name="viewingType" class="px-3 py-2 text-xs">
+            <option value="">Viewing: All</option>
+            <option value="free" ${f.viewingType === "free" ? "selected" : ""}>Free</option>
+            <option value="subscription" ${f.viewingType === "subscription" ? "selected" : ""}>Subscription</option>
+            <option value="rental" ${f.viewingType === "rental" ? "selected" : ""}>Rental</option>
+            <option value="purchase" ${f.viewingType === "purchase" ? "selected" : ""}>Purchase</option>
+          </select>
+          <button type="submit" class="px-4 py-2 bg-bone text-obsidian mono-meta text-xs hover:bg-brass">APPLY</button>
+        </form>
+
+        ${res.items.length
+          ? `<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-6">${res.items.map(filmCard).join("")}</div>`
+          : `<div class="p-16 border hairline bg-slatepaper text-center text-sm text-ash">No films matched your filters.</div>`}
+
+        <div class="flex justify-center gap-3 pt-4">
+          ${res.page > 1 ? `<button type="button" data-page="${res.page - 1}" class="px-4 py-2 border hairline mono-meta text-xs">← PREV</button>` : ""}
+          ${res.page < res.totalPages ? `<button type="button" data-page="${res.page + 1}" class="px-4 py-2 border hairline mono-meta text-xs">NEXT →</button>` : ""}
+        </div>
+      </div>`;
+
+    document.getElementById("cat-filter-form")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      state.filters = { ...state.filters, q: fd.get("q"), genre: fd.get("genre"), collection: fd.get("collection"), viewingType: fd.get("viewingType"), page: 1 };
+      renderCatalogue(root);
+    });
+    root.querySelectorAll("[data-page]").forEach((btn) => btn.addEventListener("click", () => {
+      state.filters.page = Number(btn.dataset.page);
+      renderCatalogue(root);
+    }));
+    hydratePosters();
+  } catch (err) {
+    root.innerHTML = `<div class="max-w-xl mx-auto p-16 text-center text-sm text-vermilion">${esc(err.message)}</div>`;
+  }
+}
+
+async function renderFilmDetail(root, slug) {
+  root.innerHTML = `<div class="max-w-[1440px] mx-auto px-4 sm:px-8 py-20 mono-meta text-xs text-dim">LOADING FILM DOSSIER...</div>`;
+  try {
+    const preview = new URLSearchParams(window.location.search).get("preview") === "1" ? "?preview=1" : "";
+    const { film: f, related } = await apiRequest(`/api/films/${encodeURIComponent(slug)}${preview}`);
+    document.title = `${f.title} (${f.releaseYear}) — Cinémoire`;
+
+    root.innerHTML = `
+      <div class="max-w-[1440px] mx-auto px-4 sm:px-8 py-12 grid grid-cols-1 lg:grid-cols-12 gap-12">
+        <div class="lg:col-span-4 space-y-5">
+          ${posterHtml(f)}
+          ${f.trailerUrl ? `<a href="${esc(f.trailerUrl)}" target="_blank" rel="noopener noreferrer" class="block w-full text-center py-3 border hairline bg-slatepaper mono-meta text-xs hover:border-brass">WATCH TRAILER ↗</a>` : ""}
+          <div class="border hairline bg-slatepaper p-4 space-y-2 text-xs">
+            <div class="flex justify-between py-1 border-b hairline"><span class="text-dim">Director</span><span>${esc(f.directors.join(", "))}</span></div>
+            ${f.cast.length ? `<div class="flex justify-between py-1 border-b hairline"><span class="text-dim">Cast</span><span class="text-right">${esc(f.cast.join(", "))}</span></div>` : ""}
+            <div class="flex justify-between py-1 border-b hairline"><span class="text-dim">Country</span><span>${esc(f.country)}</span></div>
+            <div class="flex justify-between py-1 border-b hairline"><span class="text-dim">Language</span><span>${esc(f.language)}</span></div>
+            <div class="flex justify-between py-1"><span class="text-dim">Runtime</span><span>${f.runtimeMinutes} min (${fmtTime(f.runtimeMinutes)})</span></div>
+          </div>
+        </div>
+
+        <div class="lg:col-span-8 space-y-8">
+          <div class="border-b hairline pb-6 space-y-2">
+            ${f.status === "draft" ? `<div class="mono-meta text-[10px] text-vermilion">UNPUBLISHED DRAFT PREVIEW</div>` : ""}
+            <h1 class="editorial-serif text-5xl sm:text-6xl text-bone">${esc(f.title)}</h1>
+            ${f.originalTitle ? `<div class="text-sm text-dim italic">${esc(f.originalTitle)}</div>` : ""}
+            <div class="text-sm text-ash">${f.releaseYear} · ${esc(f.genres.join(" / "))}</div>
+          </div>
+          <p class="text-base text-bone/90 leading-relaxed">${esc(f.synopsis)}</p>
+          ${f.editorialNote ? `<blockquote class="border-l-2 border-brass bg-slatepaper p-6 editorial-serif text-2xl italic text-bone">“${esc(f.editorialNote)}”</blockquote>` : ""}
+
+          <div class="space-y-4 pt-4 border-t hairline">
+            <h2 class="editorial-serif text-3xl text-bone">Where to Watch</h2>
+            ${f.viewingLinks.length ? `
+              <div class="border hairline divide-y divide-white/10 bg-slatepaper">
+                ${f.viewingLinks.map((l) => `
+                  <div class="p-4 flex flex-wrap justify-between items-center gap-4">
+                    <div>
+                      <div class="text-sm text-bone font-medium">${esc(l.platformName)} <span class="mono-meta text-[10px] text-brass ml-2 uppercase">${esc(l.viewingType)}</span></div>
+                      <div class="mono-meta text-[10px] text-dim">REGION: ${esc(l.regionalAvailability)} · VERIFIED: ${esc(l.lastVerifiedAt)}</div>
+                    </div>
+                    <div class="flex items-center gap-3">
+                      <button type="button" data-report-link="${esc(l.id)}" data-report-film="${esc(f.id)}" data-report-platform="${esc(l.platformName)}" data-report-url="${esc(l.url)}" class="mono-meta text-[10px] text-dim hover:text-vermilion">REPORT BROKEN</button>
+                      <a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer" class="px-4 py-2 bg-bone text-obsidian mono-meta text-[11px] hover:bg-brass">OPEN SOURCE ↗</a>
+                    </div>
+                  </div>`).join("")}
+              </div>` : `<div class="p-5 border hairline bg-slatepaper text-sm text-ash">Verified authorized viewing links are currently unavailable for this film.</div>`}
+          </div>
+        </div>
+      </div>
+      ${related.length ? `<section class="max-w-[1440px] mx-auto px-4 sm:px-8 py-12 border-t hairline"><h2 class="editorial-serif text-3xl mb-6">Related Films</h2><div class="grid grid-cols-2 sm:grid-cols-4 gap-6">${related.map(filmCard).join("")}</div></section>` : ""}`;
+    hydratePosters();
+  } catch (err) {
+    root.innerHTML = `<div class="max-w-xl mx-auto p-20 text-center text-sm text-vermilion">${esc(err.message)}</div>`;
+  }
+}
+
+async function renderCollections(root, slug = null) {
+  try {
+    if (!slug) {
+      const { collections } = await apiRequest("/api/collections");
+      root.innerHTML = `
+        <div class="max-w-[1440px] mx-auto px-4 sm:px-8 py-12 space-y-8">
+          <h1 class="editorial-serif text-5xl text-bone">Editorial Collections</h1>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            ${collections.map((c) => `
+              <a href="/collections/${esc(c.slug)}" data-link class="p-6 border hairline bg-slatepaper hover:border-brass space-y-3">
+                <div class="mono-meta text-[10px] text-brass">${c.filmCount} FILMS</div>
+                <h2 class="editorial-serif text-3xl text-bone">${esc(c.title)}</h2>
+                <p class="text-xs text-ash">${esc(c.description || c.subtitle)}</p>
+              </a>`).join("")}
+          </div>
+        </div>`;
+    } else {
+      const { collection: c, films } = await apiRequest(`/api/collections/${encodeURIComponent(slug)}`);
+      root.innerHTML = `
+        <div class="max-w-[1440px] mx-auto px-4 sm:px-8 py-12 space-y-8">
+          <a href="/collections" data-link class="mono-meta text-xs text-ash">← ALL COLLECTIONS</a>
+          <div class="border-b hairline pb-8">
+            <h1 class="editorial-serif text-5xl text-bone">${esc(c.title)}</h1>
+            <p class="text-sm text-ash mt-3 max-w-2xl">${esc(c.description || c.subtitle)}</p>
+          </div>
+          ${films.length
+            ? `<div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-6">${films.map(filmCard).join("")}</div>`
+            : `<div class="p-12 border hairline bg-slatepaper text-sm text-ash">No films are currently filed under this collection yet.</div>`}
+        </div>`;
+      hydratePosters();
+    }
+  } catch (err) {
+    root.innerHTML = `<div class="p-20 text-center text-sm text-vermilion">${esc(err.message)}</div>`;
+  }
+}
+
+function renderWatchlist(root) {
+  root.innerHTML = `
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-8 py-12 space-y-8">
+      <div class="border-b hairline pb-6">
+        <div class="mono-meta text-[10px] text-brass">STORED ON THIS DEVICE</div>
+        <h1 class="editorial-serif text-5xl text-bone">Guest Watchlist</h1>
+      </div>
+      ${state.watchlist.length
+        ? `<div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-6">${state.watchlist.map((f) => filmCard({ ...f, language: "Saved", country: "", runtimeMinutes: "", directors: [], genres: [] })).join("")}</div>`
+        : `<div class="p-12 border hairline bg-slatepaper text-sm text-ash">Your guest watchlist is empty. Browse the <a href="/films" data-link class="text-brass underline">catalogue</a> to save films.</div>`}
+    </div>`;
+  hydratePosters();
+}
+
+function renderSuggest(root) {
+  root.innerHTML = `
+    <div class="max-w-2xl mx-auto px-4 sm:px-8 py-12 space-y-8">
+      <div class="border-b hairline pb-6">
+        <div class="mono-meta text-[10px] text-brass">COMMUNITY CONTRIBUTION</div>
+        <h1 class="editorial-serif text-5xl text-bone">Suggest a Film</h1>
+        <p class="text-sm text-ash mt-2">Suggestions are stored securely and reviewed by a curator before publication.</p>
+      </div>
+      <form id="suggest-form" class="space-y-4">
+        <input name="website" class="hidden" tabindex="-1" autocomplete="off" />
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <input name="title" required placeholder="Film title *" class="sm:col-span-2 px-3 py-2.5 text-sm" />
+          <input name="releaseYear" type="number" required min="1888" max="2100" placeholder="Year *" class="px-3 py-2.5 text-sm" />
+        </div>
+        <input name="director" placeholder="Director (optional)" class="w-full px-3 py-2.5 text-sm" />
+        <input name="viewingLink" type="url" placeholder="Authorized viewing link https://... (optional)" class="w-full px-3 py-2.5 text-sm" />
+        <textarea name="reason" required minlength="20" rows="4" placeholder="Why is this film worth remembering? (min 20 chars) *" class="w-full px-3 py-2.5 text-sm"></textarea>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <input name="contributorName" placeholder="Your name (optional)" class="px-3 py-2.5 text-sm" />
+          <input name="contributorEmail" type="email" placeholder="Email (optional, private)" class="px-3 py-2.5 text-sm" />
+        </div>
+        <button type="submit" class="px-6 py-3 bg-bone text-obsidian mono-meta text-xs hover:bg-brass">SUBMIT TO MODERATION QUEUE →</button>
+      </form>
+    </div>`;
+  document.getElementById("suggest-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const body = Object.fromEntries(new FormData(e.target).entries());
+    try {
+      await apiRequest("/api/submissions", { method: "POST", body: JSON.stringify(body) });
+      e.target.reset();
+      toast("Recommendation saved to curator moderation queue.");
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  });
+}
+
+async function renderAdmin(root) {
+  if (!state.admin) {
+    try {
+      const me = await apiRequest("/api/admin/me");
+      state.admin = me.admin;
+    } catch {
+      root.innerHTML = `
+        <div class="max-w-md mx-auto px-4 py-20">
+          <form id="admin-login-form" class="border hairline bg-slatepaper p-8 space-y-5">
+            <div class="mono-meta text-[10px] text-brass">RESTRICTED CURATOR ACCESS</div>
+            <h1 class="editorial-serif text-4xl text-bone">Cinémoire Admin</h1>
+            <input name="username" required placeholder="Admin username" value="admin" class="w-full px-3 py-2.5 text-sm" />
+            <input name="password" type="password" required placeholder="Passphrase" class="w-full px-3 py-2.5 text-sm" />
+            <button type="submit" class="w-full py-3 bg-bone text-obsidian mono-meta text-xs hover:bg-brass">SIGN IN</button>
+          </form>
+        </div>`;
+      document.getElementById("admin-login-form")?.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const body = Object.fromEntries(new FormData(e.target).entries());
+        try {
+          const res = await apiRequest("/api/admin/login", { method: "POST", body: JSON.stringify(body) });
+          state.admin = res.admin;
+          toast("Signed in securely.");
+          renderAdmin(root);
+        } catch (err) {
+          toast(err.message, "error");
+        }
+      });
+      return;
+    }
+  }
+
+  try {
+    const [statsRes, filmsRes, subsRes, repsRes] = await Promise.all([
+      apiRequest("/api/admin/stats"),
+      apiRequest("/api/admin/films"),
+      apiRequest("/api/admin/submissions"),
+      apiRequest("/api/admin/reports"),
+    ]);
+    const st = statsRes.stats;
+    root.innerHTML = `
+      <div class="max-w-[1440px] mx-auto px-4 sm:px-8 py-12 space-y-8">
+        <div class="flex justify-between items-end border-b hairline pb-6">
+          <div>
+            <div class="mono-meta text-[10px] text-brass">AUTHENTICATED AS ${esc(state.admin.username.toUpperCase())}</div>
+            <h1 class="editorial-serif text-4xl text-bone">Administrator Dashboard</h1>
+          </div>
+          <div class="flex gap-3">
+            <a href="/api/admin/export?format=csv" class="px-4 py-2 border hairline mono-meta text-xs">EXPORT CSV</a>
+            <a href="/api/admin/export?format=json" class="px-4 py-2 border hairline mono-meta text-xs">EXPORT JSON</a>
+            <button id="btn-logout" type="button" class="px-4 py-2 border border-vermilion text-vermilion mono-meta text-xs">SIGN OUT</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 lg:grid-cols-6 gap-4">
+          <div class="p-4 border hairline bg-slatepaper"><div class="mono-meta text-[10px] text-dim">PUBLISHED</div><div class="editorial-serif text-3xl">${st.publishedFilms}</div></div>
+          <div class="p-4 border hairline bg-slatepaper"><div class="mono-meta text-[10px] text-dim">DRAFTS</div><div class="editorial-serif text-3xl">${st.draftFilms}</div></div>
+          <div class="p-4 border hairline bg-slatepaper"><div class="mono-meta text-[10px] text-dim">COLLECTIONS</div><div class="editorial-serif text-3xl">${st.collections}</div></div>
+          <div class="p-4 border hairline bg-slatepaper"><div class="mono-meta text-[10px] text-dim">VIEWING LINKS</div><div class="editorial-serif text-3xl">${st.viewingLinks}</div></div>
+          <div class="p-4 border hairline bg-slatepaper"><div class="mono-meta text-[10px] text-dim">SUBMISSIONS</div><div class="editorial-serif text-3xl text-brass">${st.pendingSubmissions}</div></div>
+          <div class="p-4 border hairline bg-slatepaper"><div class="mono-meta text-[10px] text-dim">OPEN REPORTS</div><div class="editorial-serif text-3xl text-vermilion">${st.openReports}</div></div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+          <form id="admin-add-film" class="border hairline bg-slatepaper p-6 space-y-3">
+            <div class="mono-meta text-[10px] text-brass">ADD FILM TO ARCHIVE</div>
+            <div class="grid grid-cols-3 gap-2">
+              <input name="title" required placeholder="Title *" class="col-span-2 px-3 py-2 text-xs" />
+              <input name="releaseYear" type="number" required placeholder="Year *" class="px-3 py-2 text-xs" />
+            </div>
+            <div class="grid grid-cols-3 gap-2">
+              <input name="director" required placeholder="Director *" class="px-3 py-2 text-xs" />
+              <input name="country" required placeholder="Country *" class="px-3 py-2 text-xs" />
+              <input name="language" required placeholder="Language *" class="px-3 py-2 text-xs" />
+            </div>
+            <div class="grid grid-cols-3 gap-2">
+              <input name="runtimeMinutes" type="number" required placeholder="Runtime (min) *" class="px-3 py-2 text-xs" />
+              <input name="genre" placeholder="Genres (comma)" class="px-3 py-2 text-xs" />
+              <select name="status" class="px-3 py-2 text-xs"><option value="published">Published</option><option value="draft">Draft (Preview)</option></select>
+            </div>
+            <input name="posterUrl" type="url" placeholder="Permitted Poster URL https://... (optional)" class="w-full px-3 py-2 text-xs" />
+            <textarea name="synopsis" required minlength="10" rows="2" placeholder="Synopsis *" class="w-full px-3 py-2 text-xs"></textarea>
+            <button type="submit" class="px-5 py-2 bg-bone text-obsidian mono-meta text-xs hover:bg-brass">SAVE FILM</button>
+          </form>
+
+          <div class="border hairline bg-slatepaper p-6 space-y-4">
+            <div class="mono-meta text-[10px] text-brass">MODERATION QUEUE (${subsRes.submissions.length})</div>
+            <div class="space-y-3 max-h-72 overflow-y-auto">
+              ${subsRes.submissions.map((s) => `
+                <div class="p-3 border hairline bg-obsidian text-xs space-y-2">
+                  <div class="flex justify-between"><strong>${esc(s.title)} (${s.release_year})</strong><span class="mono-meta text-[10px] text-brass">${esc(s.status)}</span></div>
+                  <p class="text-ash">${esc(s.reason)}</p>
+                  ${s.status === "pending" ? `<div class="flex gap-2">
+                    <button type="button" data-sub-act="approve" data-sub-id="${esc(s.id)}" class="px-3 py-1 bg-bone text-obsidian mono-meta text-[10px]">APPROVE</button>
+                    <button type="button" data-sub-act="reject" data-sub-id="${esc(s.id)}" class="px-3 py-1 border border-vermilion text-vermilion mono-meta text-[10px]">REJECT</button>
+                  </div>` : ""}
+                </div>`).join("") || `<div class="text-xs text-dim">No submissions yet.</div>`}
+            </div>
+          </div>
+        </div>
+
+        <div class="border hairline bg-slatepaper p-6 space-y-3">
+          <div class="mono-meta text-[10px] text-brass">RECENT ACTIVITY LOGS</div>
+          <div class="space-y-1 text-xs mono-meta text-ash">
+            ${(statsRes.activityLogs || []).slice(0, 8).map((l) => `<div>${esc(l.created_at)} · ${esc(l.admin_username)} · ${esc(l.action)} ${esc(l.entity_type)} ${esc(l.entity_id || "")}</div>`).join("") || `<div class="text-dim">No activity recorded yet.</div>`}
+          </div>
+        </div>
+      </div>`;
+
+    document.getElementById("btn-logout")?.addEventListener("click", async () => {
+      await apiRequest("/api/admin/logout", { method: "POST" });
+      state.admin = null;
+      toast("Signed out.");
+      renderAdmin(root);
+    });
+    document.getElementById("admin-add-film")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const body = Object.fromEntries(new FormData(e.target).entries());
+      try {
+        const created = await apiRequest("/api/admin/films", { method: "POST", body: JSON.stringify(body) });
+        toast(`Saved "${body.title}" (${created.status})`);
+        renderAdmin(root);
+      } catch (err) { toast(err.message, "error"); }
+    });
+    root.querySelectorAll("[data-sub-act]").forEach((btn) => btn.addEventListener("click", async () => {
+      try {
+        await apiRequest("/api/admin/submissions", { method: "PATCH", body: JSON.stringify({ id: btn.dataset.subId, action: btn.dataset.subAct }) });
+        toast(`Submission ${btn.dataset.subAct}d.`);
+        renderAdmin(root);
+      } catch (err) { toast(err.message, "error"); }
+    }));
+  } catch (err) {
+    root.innerHTML = `<div class="p-16 text-center text-sm text-vermilion">${esc(err.message)}</div>`;
+  }
+}
+
+function render() {
+  const root = document.getElementById("app-root");
+  const path = window.location.pathname;
+  document.getElementById("mobile-drawer")?.classList.add("hidden");
+  if (path === "/" || path === "/index.html") renderHome(root);
+  else if (path === "/films") renderCatalogue(root);
+  else if (path.startsWith("/films/")) renderFilmDetail(root, decodeURIComponent(path.slice(7)));
+  else if (path === "/collections") renderCollections(root, null);
+  else if (path.startsWith("/collections/")) renderCollections(root, decodeURIComponent(path.slice(13)));
+  else if (path === "/watchlist") renderWatchlist(root);
+  else if (path === "/suggest") renderSuggest(root);
+  else if (path === "/admin") renderAdmin(root);
+  else renderHome(root);
+}
+
+document.addEventListener("click", async (e) => {
+  const link = e.target.closest("a[data-link]");
+  if (link) { e.preventDefault(); navigate(link.getAttribute("href")); return; }
+  const wl = e.target.closest("[data-wl-slug]");
+  if (wl) { toggleWatchlist({ id: wl.dataset.wlId, slug: wl.dataset.wlSlug, title: wl.dataset.wlTitle, releaseYear: wl.dataset.wlYear }); return; }
+  const rep = e.target.closest("[data-report-link]");
+  if (rep) {
+    try {
+      await apiRequest("/api/reports", {
+        method: "POST",
+        body: JSON.stringify({ filmId: rep.dataset.reportFilm, viewingLinkId: rep.dataset.reportLink, platformName: rep.dataset.reportPlatform, reportedUrl: rep.dataset.reportUrl, issueType: "Broken or unavailable link" }),
+      });
+      toast("Broken-link report sent to administrator.");
+    } catch (err) { toast(err.message, "error"); }
+  }
+});
+
+document.getElementById("btn-random-top")?.addEventListener("click", async () => {
+  try {
+    const r = await apiRequest("/api/films/random");
+    navigate(`/films/${r.slug}`);
+  } catch (err) { toast(err.message, "error"); }
+});
+document.getElementById("btn-mobile-menu")?.addEventListener("click", () => {
+  document.getElementById("mobile-drawer")?.classList.toggle("hidden");
+});
+window.addEventListener("popstate", render);
+saveWatchlist();
+render();

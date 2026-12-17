@@ -1,0 +1,119 @@
+import { jsonResponse, errorResponse, readJson } from "../../_lib/http.js";
+import { requireAdmin, logAdminActivity } from "../../_lib/auth.js";
+import { validateFilmPayload, slugify } from "../../_lib/validation.js";
+
+async function syncFilmRelations(db, filmId, d) {
+  await db.prepare("DELETE FROM film_people WHERE film_id = ?").bind(filmId).run();
+  for (let i = 0; i < d.directors.length; i++) {
+    const name = d.directors[i];
+    const pslug = slugify(name);
+    const pid = `per-${pslug}`;
+    await db.prepare("INSERT OR IGNORE INTO people (id, name, slug) VALUES (?, ?, ?)").bind(pid, name, pslug).run();
+    const p = await db.prepare("SELECT id FROM people WHERE slug = ? LIMIT 1").bind(pslug).first();
+    await db.prepare("INSERT OR IGNORE INTO film_people (film_id, person_id, role, billing_order) VALUES (?, ?, 'director', ?)").bind(filmId, p.id, i + 1).run();
+  }
+  for (let i = 0; i < d.cast.length; i++) {
+    const name = d.cast[i];
+    const pslug = slugify(name);
+    const pid = `per-${pslug}`;
+    await db.prepare("INSERT OR IGNORE INTO people (id, name, slug) VALUES (?, ?, ?)").bind(pid, name, pslug).run();
+    const p = await db.prepare("SELECT id FROM people WHERE slug = ? LIMIT 1").bind(pslug).first();
+    await db.prepare("INSERT OR IGNORE INTO film_people (film_id, person_id, role, billing_order) VALUES (?, ?, 'cast', ?)").bind(filmId, p.id, i + 1).run();
+  }
+
+  await db.prepare("DELETE FROM film_genres WHERE film_id = ?").bind(filmId).run();
+  for (const gname of d.genres) {
+    const gslug = slugify(gname);
+    const gid = `gen-${gslug}`;
+    await db.prepare("INSERT OR IGNORE INTO genres (id, name, slug) VALUES (?, ?, ?)").bind(gid, gname, gslug).run();
+    const g = await db.prepare("SELECT id FROM genres WHERE slug = ? LIMIT 1").bind(gslug).first();
+    await db.prepare("INSERT OR IGNORE INTO film_genres (film_id, genre_id) VALUES (?, ?)").bind(filmId, g.id).run();
+  }
+
+  await db.prepare("DELETE FROM film_themes WHERE film_id = ?").bind(filmId).run();
+  for (const tname of d.themes) {
+    const tslug = slugify(tname);
+    const tid = `thm-${tslug}`;
+    await db.prepare("INSERT OR IGNORE INTO themes (id, name, slug) VALUES (?, ?, ?)").bind(tid, tname, tslug).run();
+    const t = await db.prepare("SELECT id FROM themes WHERE slug = ? LIMIT 1").bind(tslug).first();
+    await db.prepare("INSERT OR IGNORE INTO film_themes (film_id, theme_id) VALUES (?, ?)").bind(filmId, t.id).run();
+  }
+
+  await db.prepare("DELETE FROM collection_films WHERE film_id = ?").bind(filmId).run();
+  for (const cslug of d.collections) {
+    const c = await db.prepare("SELECT id FROM collections WHERE slug = ? LIMIT 1").bind(cslug).first();
+    if (c) await db.prepare("INSERT OR IGNORE INTO collection_films (collection_id, film_id) VALUES (?, ?)").bind(c.id, filmId).run();
+  }
+
+  await db.prepare("DELETE FROM viewing_links WHERE film_id = ?").bind(filmId).run();
+  for (const l of d.viewingLinks) {
+    const lid = l.id || `vl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    await db.prepare(
+      "INSERT OR IGNORE INTO viewing_links (id, film_id, platform_name, url, viewing_type, regional_availability, last_verified_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+    ).bind(lid, filmId, l.platformName, l.url, l.viewingType, l.region, l.lastVerified).run();
+  }
+}
+
+export async function onRequestGet({ request, env }) {
+  const auth = await requireAdmin(request, env);
+  if (!auth.ok) return errorResponse(auth.status, auth.error);
+  const res = await env.DB.prepare("SELECT * FROM films ORDER BY spine_number DESC").all();
+  return jsonResponse({ items: res.results || [] });
+}
+
+export async function onRequestPost({ request, env }) {
+  const auth = await requireAdmin(request, env);
+  if (!auth.ok) return errorResponse(auth.status, auth.error);
+  const body = await readJson(request);
+  const check = validateFilmPayload(body);
+  if (!check.ok) return errorResponse(400, check.error);
+  const d = check.data;
+  const db = env.DB;
+
+  const maxRow = await db.prepare("SELECT COALESCE(MAX(spine_number), 0) AS m FROM films").first();
+  const spine = Number(maxRow?.m || 0) + 1;
+  const id = `film-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const slug = `${slugify(d.title)}-${d.releaseYear}`;
+
+  await db.prepare(`
+    INSERT INTO films (id, spine_number, slug, title, original_title, release_year, country, language, runtime_minutes, synopsis, editorial_note, poster_url, trailer_url, is_featured, is_underrated, status)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).bind(id, spine, slug, d.title, d.originalTitle, d.releaseYear, d.country, d.language, d.runtimeMinutes, d.synopsis, d.editorialNote, d.posterUrl, d.trailerUrl, d.isFeatured ? 1 : 0, d.isUnderrated ? 1 : 0, d.status).run();
+
+  await syncFilmRelations(db, id, d);
+  await logAdminActivity(db, auth.admin.sub, "create_film", "film", id, { title: d.title, slug });
+  return jsonResponse({ id, slug, spineNumber: spine }, 201);
+}
+
+export async function onRequestPut({ request, env }) {
+  const auth = await requireAdmin(request, env);
+  if (!auth.ok) return errorResponse(auth.status, auth.error);
+  const body = await readJson(request);
+  const id = String(body?.id || "").trim();
+  if (!id) return errorResponse(400, "Film ID is required.");
+  const check = validateFilmPayload(body);
+  if (!check.ok) return errorResponse(400, check.error);
+  const d = check.data;
+  const db = env.DB;
+
+  await db.prepare(`
+    UPDATE films SET title = ?, original_title = ?, release_year = ?, country = ?, language = ?, runtime_minutes = ?,
+      synopsis = ?, editorial_note = ?, poster_url = ?, trailer_url = ?, is_featured = ?, is_underrated = ?, status = ?, updated_at = datetime('now')
+    WHERE id = ?
+  `).bind(d.title, d.originalTitle, d.releaseYear, d.country, d.language, d.runtimeMinutes, d.synopsis, d.editorialNote, d.posterUrl, d.trailerUrl, d.isFeatured ? 1 : 0, d.isUnderrated ? 1 : 0, d.status, id).run();
+
+  await syncFilmRelations(db, id, d);
+  await logAdminActivity(db, auth.admin.sub, "update_film", "film", id, { title: d.title });
+  return jsonResponse({ ok: true, id });
+}
+
+export async function onRequestDelete({ request, env }) {
+  const auth = await requireAdmin(request, env);
+  if (!auth.ok) return errorResponse(auth.status, auth.error);
+  const url = new URL(request.url);
+  const id = url.searchParams.get("id");
+  if (!id) return errorResponse(400, "Film ID is required.");
+  await env.DB.prepare("DELETE FROM films WHERE id = ?").bind(id).run();
+  await logAdminActivity(env.DB, auth.admin.sub, "delete_film", "film", id, {});
+  return jsonResponse({ ok: true, id });
+}

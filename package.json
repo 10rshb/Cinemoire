@@ -1,0 +1,19 @@
+{
+  "name": "cinemoire-cloudflare",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Cinémoire — An independent digital cinema archive (Cloudflare Pages + Pages Functions + D1)",
+  "scripts": {
+    "dev": "wrangler pages dev public --d1=DB",
+    "db:migrate:local": "wrangler d1 migrations apply cinemoire-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply cinemoire-db --remote",
+    "db:seed:local": "wrangler d1 execute cinemoire-db --local --file=./db/seed.sql",
+    "db:seed:remote": "wrangler d1 execute cinemoire-db --remote --file=./db/seed.sql",
+    "admin:hash": "node scripts/hash-password.mjs",
+    "test": "node --test tests/cinemoire-cloudflare.test.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^3.99.0"
+  }
+}
