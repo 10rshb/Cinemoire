@@ -455,6 +455,12 @@ async function renderAdmin(root) {
           </div>
         </div>
 
+        <section class="border hairline bg-slatepaper p-6 space-y-4">
+          <h2 class="editorial-serif text-3xl">Manage archive</h2>
+          <input id="manage-search" placeholder="Search films by title or year" class="w-full px-3 py-2 text-sm" />
+          <div id="manage-list" class="max-h-72 overflow-y-auto space-y-1"></div>
+          <div id="manage-editor"></div>
+        </section>
         <div class="border hairline bg-slatepaper p-6 space-y-3">
           <div class="mono-meta text-[10px] text-brass">RECENT ACTIVITY LOGS</div>
           <div class="space-y-1 text-xs mono-meta text-ash">
@@ -462,6 +468,51 @@ async function renderAdmin(root) {
           </div>
         </div>
       </div>`;
+
+
+    const manageList = root.querySelector("#manage-list");
+    const editor = root.querySelector("#manage-editor");
+    const films = filmsRes.items;
+    function showList(q = "") {
+      manageList.innerHTML = films.filter(f => (f.title + " " + f.release_year).toLowerCase().includes(q.toLowerCase())).map(f => `<button type="button" data-manage-id="${esc(f.id)}" class="w-full text-left border hairline px-3 py-2 text-sm hover:border-brass">${esc(f.title)} (${esc(f.release_year)}) · ${esc(f.status)}</button>`).join("") || "No matching films.";
+    }
+    showList();
+    root.querySelector("#manage-search").addEventListener("input", e => showList(e.target.value));
+    manageList.addEventListener("click", e => {
+      const btn = e.target.closest("[data-manage-id]");
+      if (!btn) return;
+      const f = films.find(x => x.id === btn.dataset.manageId);
+      if (!f) return;
+      const links = (filmsRes.links || []).filter(l => l.film_id === f.id);
+      editor.innerHTML = `
+        <form id="manage-edit" class="space-y-3 border hairline p-4">
+          <h3 class="editorial-serif text-2xl">Edit ${esc(f.title)}</h3>
+          ${[["title","Title",f.title],["releaseYear","Year",f.release_year],["runtimeMinutes","Runtime",f.runtime_minutes],["country","Country",f.country],["language","Language",f.language]].map(([n,label,v]) => `<label class="block text-xs">${label}<input required name="${n}" value="${esc(v)}" class="block w-full px-3 py-2"/></label>`).join("")}
+          <label class="block text-xs">Synopsis<textarea required name="synopsis" class="block w-full p-2">${esc(f.synopsis)}</textarea></label>
+          <select name="status" class="w-full p-2"><option value="published" ${f.status === "published" ? "selected" : ""}>Published</option><option value="draft" ${f.status === "draft" ? "selected" : ""}>Draft (hidden from public)</option></select>
+          <button class="px-4 py-2 bg-bone text-obsidian">Save changes</button>
+          <button type="button" id="manage-delete" class="px-4 py-2 border border-vermilion text-vermilion">Delete film</button>
+        </form>
+        <div class="border hairline p-4 mt-4 space-y-3">
+          <h3 class="editorial-serif text-2xl">Where to watch</h3>
+          ${links.map(l => `<div class="border hairline p-2 text-xs break-all">${esc(l.platform_name)} · ${esc(l.regional_availability)} · ${esc(l.viewing_type)}<div>${esc(l.url)}</div><button type="button" data-remove-link="${esc(l.id)}" class="text-vermilion">Remove link</button></div>`).join("") || "<p class='text-xs'>No viewing links yet.</p>"}
+          <form id="manage-link" class="space-y-2">
+            <input required name="platformName" placeholder="Platform name" class="w-full p-2"/>
+            <input required type="url" name="url" placeholder="Official HTTPS viewing URL" class="w-full p-2"/>
+            <input required name="region" placeholder="Region (e.g. India)" class="w-full p-2"/>
+            <select name="viewingType" class="w-full p-2"><option value="subscription">Subscription</option><option value="free">Free</option><option value="rental">Rental</option><option value="purchase">Purchase</option></select>
+            <label class="block text-xs"><input required type="checkbox" name="authorized"/> I verified this is an authorized viewing source for the stated region.</label>
+            <button class="px-4 py-2 bg-bone text-obsidian">Save viewing link</button>
+          </form>
+        </div>`;
+      async function patch(data) {
+        try { await apiRequest("/api/admin/films",{method:"PATCH",body:JSON.stringify({id:f.id,...data})}); toast("Archive updated"); await renderAdmin(root); } catch(err) { toast(err.message,"error"); }
+      }
+      editor.querySelector("#manage-edit").addEventListener("submit", e => {e.preventDefault(); patch({action:"edit",...Object.fromEntries(new FormData(e.target))});});
+      editor.querySelector("#manage-link").addEventListener("submit", e => {e.preventDefault(); patch({action:"add_link",...Object.fromEntries(new FormData(e.target)),authorized:e.target.elements.authorized.checked});});
+      editor.querySelectorAll("[data-remove-link]").forEach(b => b.addEventListener("click",()=>{if(confirm("Remove this viewing link?")) patch({action:"remove_link",linkId:b.dataset.removeLink});}));
+      editor.querySelector("#manage-delete").addEventListener("click",async()=>{if(!confirm("Permanently delete "+f.title+" and its archive associations? Use Draft instead to hide it.")) return; try {await apiRequest("/api/admin/films?id="+encodeURIComponent(f.id),{method:"DELETE"});toast("Film deleted");await renderAdmin(root);}catch(err){toast(err.message,"error");}});
+    });
 
     document.getElementById("btn-logout")?.addEventListener("click", async () => {
       await apiRequest("/api/admin/logout", { method: "POST" });
