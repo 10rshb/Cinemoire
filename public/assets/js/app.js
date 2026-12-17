@@ -186,6 +186,13 @@ async function renderCatalogue(root) {
             <option value="rental" ${f.viewingType === "rental" ? "selected" : ""}>Rental</option>
             <option value="purchase" ${f.viewingType === "purchase" ? "selected" : ""}>Purchase</option>
           </select>
+           
+          ${[["language","Language","languages"],["country","Country","countries"],["theme","Theme","themes"]].map(([key,label,facet])=>`<select name="${key}" aria-label="${label}" class="px-3 py-2 text-xs"><option value="">${label}: All</option>${(res.facets?.[facet]||[]).filter(Boolean).map(v=>`<option value="${esc(v)}" ${f[key]===v?"selected":""}>${esc(v)}</option>`).join("")}</select>`).join("")}
+          <input name="yearMin" type="number" min="1888" max="2100" aria-label="From year" placeholder="From year" value="${esc(f.yearMin||"")}" class="px-3 py-2 text-xs"/>
+          <input name="yearMax" type="number" min="1888" max="2100" aria-label="To year" placeholder="To year" value="${esc(f.yearMax||"")}" class="px-3 py-2 text-xs"/>
+          <input name="maxRuntime" type="number" min="1" max="1200" aria-label="Maximum runtime in minutes" placeholder="Max runtime (min)" value="${esc(f.maxRuntime||"")}" class="px-3 py-2 text-xs"/>
+          <select name="sort" aria-label="Sort films" class="px-3 py-2 text-xs">${[["spine-asc","Archive order"],["title-asc","Title A–Z"],["year-desc","Newest releases"],["year-asc","Oldest releases"],["runtime-asc","Shortest runtime"],["recent","Recently added"]].map(([v,label])=>`<option value="${v}" ${f.sort===v?"selected":""}>${label}</option>`).join("")}</select>
+          <button type="button" id="clear-catalogue-filters" class="px-3 py-2 border hairline text-xs">CLEAR FILTERS</button>
           <button type="submit" class="px-4 py-2 bg-bone text-obsidian mono-meta text-xs hover:bg-brass">APPLY</button>
         </form>
 
@@ -202,9 +209,10 @@ async function renderCatalogue(root) {
     document.getElementById("cat-filter-form")?.addEventListener("submit", (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
-      state.filters = { ...state.filters, q: fd.get("q"), genre: fd.get("genre"), collection: fd.get("collection"), viewingType: fd.get("viewingType"), page: 1 };
+      state.filters = { ...Object.fromEntries(fd.entries()), page: 1 };
       renderCatalogue(root);
     });
+    root.querySelector("#clear-catalogue-filters")?.addEventListener("click",()=>{state.filters={q:"",genre:"",collection:"",viewingType:"",page:1};renderCatalogue(root);});
     root.querySelectorAll("[data-page]").forEach((btn) => btn.addEventListener("click", () => {
       state.filters.page = Number(btn.dataset.page);
       renderCatalogue(root);
