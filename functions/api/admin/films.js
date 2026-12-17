@@ -1,6 +1,6 @@
 import { jsonResponse, errorResponse, readJson } from "../../_lib/http.js";
 import { requireAdmin, logAdminActivity } from "../../_lib/auth.js";
-import { validateFilmPayload, slugify } from "../../_lib/validation.js";
+import { validateFilmPayload, slugify, isValidHttpsUrl, VALID_VIEWING_TYPES } from "../../_lib/validation.js";
 
 async function syncFilmRelations(db, filmId, d) {
   await db.prepare("DELETE FROM film_people WHERE film_id = ?").bind(filmId).run();
@@ -58,7 +58,8 @@ export async function onRequestGet({ request, env }) {
   const auth = await requireAdmin(request, env);
   if (!auth.ok) return errorResponse(auth.status, auth.error);
   const res = await env.DB.prepare("SELECT * FROM films ORDER BY spine_number DESC").all();
-  return jsonResponse({ items: res.results || [] });
+  const links = await env.DB.prepare("SELECT * FROM viewing_links ORDER BY platform_name").all();
+  return jsonResponse({ items: res.results || [], links: links.results || [] });
 }
 
 export async function onRequestPost({ request, env }) {
@@ -116,4 +117,29 @@ export async function onRequestDelete({ request, env }) {
   await env.DB.prepare("DELETE FROM films WHERE id = ?").bind(id).run();
   await logAdminActivity(env.DB, auth.admin.sub, "delete_film", "film", id, {});
   return jsonResponse({ ok: true, id });
+}
+
+export async function onRequestPatch({request, env}) {
+  const auth = await requireAdmin(request, env);
+  if (!auth.ok) return errorResponse(auth.status, auth.error);
+  const b = await readJson(request);
+  const db = env.DB;
+  const id = String(b?.id || "");
+  const film = await db.prepare("SELECT * FROM films WHERE id = ?").bind(id).first();
+  if (!film) return errorResponse(404, "Film not found.");
+  if (b.action === "edit") {
+    const title = String(b.title || "").trim(), synopsis = String(b.synopsis || "").trim();
+    const year = Number(b.releaseYear), runtime = Number(b.runtimeMinutes);
+    const country = String(b.country || "").trim(), language = String(b.language || "").trim();
+    if (!title || title.length > 200 || synopsis.length < 10 || synopsis.length > 2000 || !Number.isInteger(year) || year < 1888 || year > 2100 || !Number.isInteger(runtime) || runtime < 1 || runtime > 1200 || !country || country.length > 100 || !language || language.length > 100 || !["draft","published"].includes(b.status)) return errorResponse(400,"Invalid film details.");
+    await db.prepare("UPDATE films SET title=?, release_year=?, runtime_minutes=?, country=?, language=?, synopsis=?, status=?, updated_at=datetime('now') WHERE id=?").bind(title,year,runtime,country,language,synopsis,b.status,id).run();
+  } else if (b.action === "add_link") {
+    const platform = String(b.platformName || "").trim(), url = String(b.url || "").trim(), region = String(b.region || "").trim();
+    if (!platform || platform.length > 100 || !region || region.length > 100 || !isValidHttpsUrl(url) || !VALID_VIEWING_TYPES.has(b.viewingType) || b.authorized !== true) return errorResponse(400,"Provide an authorized HTTPS viewing link, platform, region and type.");
+    await db.prepare("INSERT INTO viewing_links (id,film_id,platform_name,url,viewing_type,regional_availability) VALUES (?,?,?,?,?,?) ON CONFLICT(film_id,url) DO UPDATE SET platform_name=excluded.platform_name, viewing_type=excluded.viewing_type, regional_availability=excluded.regional_availability,last_verified_at=datetime('now')").bind(crypto.randomUUID(),id,platform,url,b.viewingType,region).run();
+  } else if (b.action === "remove_link") {
+    await db.prepare("DELETE FROM viewing_links WHERE id=? AND film_id=?").bind(String(b.linkId || ""),id).run();
+  } else return errorResponse(400,"Unknown action.");
+  await logAdminActivity(db,auth.admin.sub,b.action,"film",id,{});
+  return jsonResponse({ok:true});
 }
