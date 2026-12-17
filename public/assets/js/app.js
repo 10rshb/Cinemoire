@@ -259,6 +259,7 @@ async function renderFilmDetail(root, slug) {
             <h2 class="editorial-serif text-3xl text-bone">Where to Watch</h2>
             ${f.viewingLinks.length ? `
               <div class="border hairline divide-y divide-white/10 bg-slatepaper">
+                <p class="text-xs text-ash">External websites may display advertisements. Brave or Opera may help reduce intrusive browsing ads.</p>
                 ${f.viewingLinks.map((l) => `
                   <div class="p-4 flex flex-wrap justify-between items-center gap-4">
                     <div>
@@ -444,20 +445,20 @@ async function renderAdmin(root) {
             <div class="mono-meta text-[10px] text-brass">ADD FILM TO ARCHIVE</div>
             <div class="grid grid-cols-3 gap-2">
               <input name="title" required placeholder="Title *" class="col-span-2 px-3 py-2 text-xs" />
-              <input name="releaseYear" type="number" required placeholder="Year *" class="px-3 py-2 text-xs" />
+              <input name="releaseYear" type="number" placeholder="Year" class="px-3 py-2 text-xs" />
             </div>
             <div class="grid grid-cols-3 gap-2">
-              <input name="director" required placeholder="Director *" class="px-3 py-2 text-xs" />
-              <input name="country" required placeholder="Country *" class="px-3 py-2 text-xs" />
-              <input name="language" required placeholder="Language *" class="px-3 py-2 text-xs" />
+              <input name="director" placeholder="Director" class="px-3 py-2 text-xs" />
+              <input name="country" placeholder="Country" class="px-3 py-2 text-xs" />
+              <input name="language" placeholder="Language" class="px-3 py-2 text-xs" />
             </div>
             <div class="grid grid-cols-3 gap-2">
-              <input name="runtimeMinutes" type="number" required placeholder="Runtime (min) *" class="px-3 py-2 text-xs" />
+              <input name="runtimeMinutes" type="number" placeholder="Runtime (min)" class="px-3 py-2 text-xs" />
               <input name="genre" placeholder="Genres (comma)" class="px-3 py-2 text-xs" />
               <select name="status" class="px-3 py-2 text-xs"><option value="published">Published</option><option value="draft">Draft (Preview)</option></select>
             </div>
             <input name="posterUrl" type="url" placeholder="Permitted Poster URL https://... (optional)" class="w-full px-3 py-2 text-xs" />
-            <textarea name="synopsis" required minlength="10" rows="2" placeholder="Synopsis *" class="w-full px-3 py-2 text-xs"></textarea>
+            <textarea name="synopsis" rows="2" placeholder="Synopsis" class="w-full px-3 py-2 text-xs"></textarea>
             <button type="submit" class="px-5 py-2 bg-bone text-obsidian mono-meta text-xs hover:bg-brass">SAVE FILM</button>
           </form>
 
