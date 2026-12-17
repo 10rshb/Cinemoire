@@ -133,6 +133,10 @@ export async function onRequestPatch({request, env}) {
     const country = String(b.country || "").trim(), language = String(b.language || "").trim();
     if (!title || title.length > 200 || synopsis.length < 10 || synopsis.length > 2000 || !Number.isInteger(year) || year < 1888 || year > 2100 || !Number.isInteger(runtime) || runtime < 1 || runtime > 1200 || !country || country.length > 100 || !language || language.length > 100 || !["draft","published"].includes(b.status)) return errorResponse(400,"Invalid film details.");
     await db.prepare("UPDATE films SET title=?, release_year=?, runtime_minutes=?, country=?, language=?, synopsis=?, status=?, updated_at=datetime('now') WHERE id=?").bind(title,year,runtime,country,language,synopsis,b.status,id).run();
+  } else if (b.action === "fill_metadata") {
+    const poster=String(b.posterUrl||"").trim(), synopsis=String(b.synopsis||"").trim();
+    if(poster&&!/^https:\/\/image\.tmdb\.org\/t\/p\/w500\/[a-zA-Z0-9_.-]+$/.test(poster)||synopsis.length>2000)return errorResponse(400,"Invalid metadata.");
+    await db.prepare("UPDATE films SET poster_url=CASE WHEN trim(coalesce(poster_url,''))='' AND ?<>'' THEN ? ELSE poster_url END, synopsis=CASE WHEN trim(coalesce(synopsis,''))='' AND ?<>'' THEN ? ELSE synopsis END, updated_at=datetime('now') WHERE id=?").bind(poster,poster,synopsis,synopsis,id).run();
   } else if (b.action === "add_link") {
     const platform = String(b.platformName || "").trim(), url = String(b.url || "").trim(), region = String(b.region || "").trim();
     if (!platform || platform.length > 100 || !region || region.length > 100 || !isValidHttpsUrl(url) || !VALID_VIEWING_TYPES.has(b.viewingType) || b.authorized !== true) return errorResponse(400,"Provide an authorized HTTPS viewing link, platform, region and type.");
