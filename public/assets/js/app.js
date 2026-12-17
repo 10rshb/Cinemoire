@@ -510,7 +510,7 @@ async function renderAdmin(root) {
         <section class="border hairline bg-slatepaper p-6 space-y-4">
           <h2 class="editorial-serif text-3xl">Manage archive</h2>
           <input id="manage-search" placeholder="Search films by title or year" class="w-full px-3 py-2 text-sm" />
-          <div id="manage-list" class="max-h-72 overflow-y-auto space-y-1"></div>
+          <label class="text-xs"><input type="checkbox" id="missing-only"/> Show films missing poster or summary</label><div id="manage-list" class="max-h-72 overflow-y-auto space-y-1"></div>
           <div id="manage-editor"></div>
         </section>
         <div class="border hairline bg-slatepaper p-6 space-y-3">
@@ -529,9 +529,10 @@ async function renderAdmin(root) {
     const editor = root.querySelector("#manage-editor");
     const films = filmsRes.items;
     function showList(q = "") {
-      manageList.innerHTML = films.filter(f => (f.title + " " + f.release_year).toLowerCase().includes(q.toLowerCase())).map(f => `<button type="button" data-manage-id="${esc(f.id)}" class="w-full text-left border hairline px-3 py-2 text-sm hover:border-brass">${esc(f.title)} (${esc(f.release_year)}) · ${esc(f.status)}</button>`).join("") || "No matching films.";
+      manageList.innerHTML = films.filter(f => (!root.querySelector("#missing-only").checked || !f.poster_url?.trim() || !f.synopsis?.trim()) && (f.title + " " + f.release_year).toLowerCase().includes(q.toLowerCase())).map(f => `<button type="button" data-manage-id="${esc(f.id)}" class="w-full text-left border hairline px-3 py-2 text-sm hover:border-brass">${esc(f.title)} (${esc(f.release_year)}) · ${esc(f.status)}</button>`).join("") || "No matching films.";
     }
     showList();
+    root.querySelector("#missing-only").addEventListener("change",()=>showList(root.querySelector("#manage-search").value));
     root.querySelector("#manage-search").addEventListener("input", e => showList(e.target.value));
     manageList.addEventListener("click", e => {
       const btn = e.target.closest("[data-manage-id]");
@@ -540,7 +541,7 @@ async function renderAdmin(root) {
       if (!f) return;
       const links = (filmsRes.links || []).filter(l => l.film_id === f.id);
       editor.innerHTML = `
-        <form id="manage-edit" class="space-y-3 border hairline p-4">
+        <div class="border hairline p-4 space-y-3"><button type="button" id="fetch-existing" class="px-4 py-2 border hairline">Fetch Missing Metadata</button><select id="existing-matches" class="hidden w-full p-2" aria-label="Matching films"></select><div id="existing-preview"></div></div><form id="manage-edit" class="space-y-3 border hairline p-4">
           <h3 class="editorial-serif text-2xl">Edit ${esc(f.title)}</h3>
           ${[["title","Title",f.title],["releaseYear","Year",f.release_year],["runtimeMinutes","Runtime",f.runtime_minutes],["country","Country",f.country],["language","Language",f.language]].map(([n,label,v]) => `<label class="block text-xs">${label}<input required name="${n}" value="${esc(v)}" class="block w-full px-3 py-2"/></label>`).join("")}
           <label class="block text-xs">Synopsis<textarea required name="synopsis" class="block w-full p-2">${esc(f.synopsis)}</textarea></label>
@@ -563,6 +564,21 @@ async function renderAdmin(root) {
       async function patch(data) {
         try { await apiRequest("/api/admin/films",{method:"PATCH",body:JSON.stringify({id:f.id,...data})}); toast("Archive updated"); await renderAdmin(root); } catch(err) { toast(err.message,"error"); }
       }
+      const picker=editor.querySelector("#existing-matches"), preview=editor.querySelector("#existing-preview");
+      editor.querySelector("#fetch-existing").addEventListener("click",async()=>{
+        try{preview.replaceChildren();const d=await apiRequest("/api/admin/metadata?q="+encodeURIComponent(f.title));picker.replaceChildren(new Option("Select correct movie",""));for(const m of d.items||[])picker.add(new Option(m.title+" ("+m.year+")",m.id));picker.classList.remove("hidden");if(!d.items?.length)toast("No matching movies found.");}catch(err){toast(err.message,"error");}
+      });
+      picker.addEventListener("change",async()=>{
+        preview.replaceChildren();const selected=picker.value;if(!selected)return;
+        try{const d=await apiRequest("/api/admin/metadata?id="+encodeURIComponent(selected));if(picker.value!==selected||!preview.isConnected)return;
+        const poster=f.poster_url?.trim()?"":d.posterUrl||"", synopsis=f.synopsis?.trim()?"":d.synopsis||"";
+        const title=document.createElement("p");title.textContent=d.title+" ("+d.releaseYear+")";preview.append(title);
+        if(poster){const img=document.createElement("img");img.src=poster;img.alt="Proposed poster";img.width=120;preview.append(img);}
+        if(synopsis){const p=document.createElement("p");p.textContent=synopsis;preview.append(p);}
+        if(!poster&&!synopsis){preview.append("No missing metadata available. Existing information preserved.");return;}
+        const save=document.createElement("button");save.type="button";save.className="px-4 py-2 bg-bone text-obsidian";save.textContent="Save missing metadata";save.addEventListener("click",()=>patch({action:"fill_metadata",posterUrl:poster,synopsis}));preview.append(save);
+        }catch(err){toast(err.message,"error");}
+      });
       editor.querySelector("#manage-edit").addEventListener("submit", e => {e.preventDefault(); patch({action:"edit",...Object.fromEntries(new FormData(e.target))});});
       editor.querySelector("#manage-link").addEventListener("submit", e => {e.preventDefault(); patch({action:"add_link",...Object.fromEntries(new FormData(e.target)),authorized:e.target.elements.authorized.checked});});
       editor.querySelectorAll("[data-remove-link]").forEach(b => b.addEventListener("click",()=>{if(confirm("Remove this viewing link?")) patch({action:"remove_link",linkId:b.dataset.removeLink});}));
