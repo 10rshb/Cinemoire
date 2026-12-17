@@ -357,6 +357,7 @@ async function renderAdmin(root) {
   if (!state.admin) {
     try {
       const me = await apiRequest("/api/admin/me");
+      if (!me?.authenticated || !me.admin) throw new Error("Sign in required");
       state.admin = me.admin;
     } catch {
       root.innerHTML = `
@@ -364,7 +365,7 @@ async function renderAdmin(root) {
           <form id="admin-login-form" class="border hairline bg-slatepaper p-8 space-y-5">
             <div class="mono-meta text-[10px] text-brass">RESTRICTED CURATOR ACCESS</div>
             <h1 class="editorial-serif text-4xl text-bone">Cinémoire Admin</h1>
-            <input name="username" required placeholder="Admin username" value="admin" class="w-full px-3 py-2.5 text-sm" />
+            <input name="username" required placeholder="Admin username" value="curator" class="w-full px-3 py-2.5 text-sm" />
             <input name="password" type="password" required placeholder="Passphrase" class="w-full px-3 py-2.5 text-sm" />
             <button type="submit" class="w-full py-3 bg-bone text-obsidian mono-meta text-xs hover:bg-brass">SIGN IN</button>
           </form>
