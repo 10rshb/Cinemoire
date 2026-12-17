@@ -295,3 +295,42 @@ test("Collections API contract renders list, homepage, filter, detail, and empty
   assert.match(root.innerHTML, /Service unavailable/);
   assert.match(root.innerHTML, /Try again/);
 });
+
+test("Film-detail API contract renders film, authorized links, related titles and handles empty/missing responses", async () => {
+  const vm = await import("node:vm");
+  const { onRequestGet: detailGet } = await import("../functions/api/films/[slug].js");
+  const film = {id:"f1",slug:"rush-hour-2-2001",title:"Rush Hour 2",release_year:2001,language:"English",country:"USA",runtime_minutes:90,synopsis:"Test film synopsis",spine_number:2};
+  const DB = createMockD1({
+    first(sql,args) { return args[0] === film.slug ? film : null; },
+    all(sql) {
+      if (sql.includes("FROM film_people")) return [{role:"director",name:"Test director"}];
+      if (sql.includes("FROM viewing_links")) return [{id:"v1",platform_name:"Test platform",url:"https://example.com/film",viewing_type:"rent"}];
+      if (sql.includes("FROM films f2")) return [{...film,id:"f2",slug:"related",title:"Related title"}];
+      return [];
+    }
+  });
+  const response=await detailGet({env:{DB},params:{slug:film.slug}});
+  assert.equal(response.status,200);
+  const data=await response.json();
+  assert.equal(data.title,film.title);
+  assert.equal(data.related.length,1);
+  const missing=await detailGet({env:{DB},params:{slug:"missing"}});
+  assert.equal(missing.status,404);
+  const source=fs.readFileSync(new URL("../public/assets/js/app.js",import.meta.url),"utf8");
+  const browserCode=source.slice(0,source.indexOf('document.addEventListener("click"')).replace(/^import .*;$/gm,"");
+  const root={innerHTML:"",querySelector(){return null;},querySelectorAll(){return [];}};
+  let payload=data, failure=null;
+  const ctx=vm.createContext({root,localStorage:{getItem(){return null;}},document:{title:"",getElementById(){return null;}},window:{location:{search:""}},URLSearchParams,hydratePosters(){},getCachedPoster(){},async apiRequest(){if(failure)throw failure;return payload;}});
+  vm.runInContext(browserCode,ctx);
+  const render=()=>vm.runInContext('renderFilmDetail(root,"rush-hour-2-2001")',ctx);
+  await render();
+  assert.match(root.innerHTML,/<h1[^>]*>Rush Hour 2<\/h1>/);
+  assert.match(root.innerHTML,/Test director/);
+  assert.match(root.innerHTML,/Test platform/);
+  assert.match(root.innerHTML,/Related title/);
+  payload={film:data,related:data.related}; await render(); assert.match(root.innerHTML,/Rush Hour 2/);
+  payload={...data,viewingLinks:[],related:[]}; await render(); assert.match(root.innerHTML,/Verified authorized viewing links are currently unavailable/);
+  payload={}; await render(); assert.match(root.innerHTML,/Try again/);
+  failure=Object.assign(new Error("Film not found"),{status:404}); await render(); assert.match(root.innerHTML,/not available in the public archive/);
+  assert.doesNotMatch(root.innerHTML,/Cannot read properties/);
+});

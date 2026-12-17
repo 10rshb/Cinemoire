@@ -71,7 +71,7 @@ function filmCard(f) {
       <div class="pt-3 flex-1 flex flex-col justify-between gap-2">
         <div>
           <div class="mono-meta text-[10px] text-dim flex justify-between">
-            <span>${esc(f.releaseYear)} · ${esc(f.language.split("/")[0].trim().toUpperCase())}</span>
+            <span>${esc(f.releaseYear)} · ${esc(String(f.language || "—").split("/")[0].trim().toUpperCase())}</span>
             <span>${esc(f.runtimeMinutes)}M</span>
           </div>
           <a href="/films/${esc(f.slug)}" data-link class="block mt-1 editorial-serif text-xl leading-tight text-bone group-hover:text-brass">${esc(f.title)}</a>
@@ -219,7 +219,16 @@ async function renderFilmDetail(root, slug) {
   root.innerHTML = `<div class="max-w-[1440px] mx-auto px-4 sm:px-8 py-20 mono-meta text-xs text-dim">LOADING FILM DOSSIER...</div>`;
   try {
     const preview = new URLSearchParams(window.location.search).get("preview") === "1" ? "?preview=1" : "";
-    const { film: f, related } = await apiRequest(`/api/films/${encodeURIComponent(slug)}${preview}`);
+    const data = await apiRequest(`/api/films/${encodeURIComponent(slug)}${preview}`);
+    const record = data?.film ?? data;
+    if (!record || typeof record.title !== "string" || typeof record.slug !== "string") {
+      throw new Error("Unexpected film response. Please try again.");
+    }
+    const f = { ...record };
+    for (const key of ["directors", "cast", "genres", "viewingLinks"]) {
+      if (!Array.isArray(f[key])) f[key] = [];
+    }
+    const related = Array.isArray(data?.related) ? data.related : Array.isArray(record.related) ? record.related : [];
     document.title = `${f.title} (${f.releaseYear}) — Cinémoire`;
 
     root.innerHTML = `
@@ -268,7 +277,9 @@ async function renderFilmDetail(root, slug) {
       ${related.length ? `<section class="max-w-[1440px] mx-auto px-4 sm:px-8 py-12 border-t hairline"><h2 class="editorial-serif text-3xl mb-6">Related Films</h2><div class="grid grid-cols-2 sm:grid-cols-4 gap-6">${related.map(filmCard).join("")}</div></section>` : ""}`;
     hydratePosters();
   } catch (err) {
-    root.innerHTML = `<div class="max-w-xl mx-auto p-20 text-center text-sm text-vermilion">${esc(err.message)}</div>`;
+    const message = err.status === 404 ? "This film is not available in the public archive." : "Unable to load film details. Please try again.";
+    root.innerHTML = `<div role="alert" class="max-w-xl mx-auto p-20 text-center text-sm text-ash"><p>${esc(message)}</p><div class="mt-5 flex flex-wrap justify-center gap-4">${err.status !== 404 ? '<button type="button" id="retry-film" class="px-4 py-2 border hairline text-bone">Try again</button>' : ""}<a href="/catalogue" data-link class="px-4 py-2 border hairline text-bone">Back to catalogue</a></div></div>`;
+    root.querySelector("#retry-film")?.addEventListener("click", () => renderFilmDetail(root, slug));
   }
 }
 
