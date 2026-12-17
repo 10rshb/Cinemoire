@@ -273,12 +273,27 @@ async function renderFilmDetail(root, slug) {
                       <a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer" class="px-4 py-2 bg-bone text-obsidian mono-meta text-[11px] hover:bg-brass">OPEN SOURCE ↗</a>
                     </div>
                   </div>`).join("")}
-              </div>` : `<div class="p-5 border hairline bg-slatepaper text-sm text-ash">Verified authorized viewing links are currently unavailable for this film.</div>`}
+              </div>` : `<div class="p-5 border hairline bg-slatepaper text-sm text-ash">No film-specific viewing link has been added yet.</div>`}
+            <div class="border hairline p-4 space-y-3">
+              <h3 class="editorial-serif text-xl">Request a viewing link</h3>
+              <p class="text-xs text-ash">Ask the curator to find an authorized viewing source for ${esc(f.title)}. Your email is optional and visible only to administrators.</p>
+              <form id="viewing-request" class="space-y-2">
+                <input type="email" name="email" maxlength="254" placeholder="Email (optional)" class="w-full p-2"/>
+                <textarea name="message" maxlength="1000" placeholder="Message or region (optional)" class="w-full p-2"></textarea>
+                <input name="website" tabindex="-1" autocomplete="off" class="hidden" aria-hidden="true"/>
+                <button class="px-4 py-2 bg-bone text-obsidian">Request viewing link</button>
+                <p id="viewing-request-result" role="status" class="text-xs"></p>
+              </form>
+            </div>
           </div>
         </div>
       </div>
       ${related.length ? `<section class="max-w-[1440px] mx-auto px-4 sm:px-8 py-12 border-t hairline"><h2 class="editorial-serif text-3xl mb-6">Related Films</h2><div class="grid grid-cols-2 sm:grid-cols-4 gap-6">${related.map(filmCard).join("")}</div></section>` : ""}`;
     hydratePosters();
+    root.querySelector("#viewing-request")?.addEventListener("submit",async e=>{
+      e.preventDefault();const form=e.target,button=form.querySelector("button"),result=form.querySelector("#viewing-request-result");button.disabled=true;
+      try{const r=await apiRequest("/api/viewing-requests",{method:"POST",body:JSON.stringify({...Object.fromEntries(new FormData(form)),filmId:f.id})});result.textContent="Request received. Reference: "+r.reference;form.reset();}catch(err){result.textContent=err.message;}finally{button.disabled=false;}
+    });
   } catch (err) {
     const message = err.status === 404 ? "This film is not available in the public archive." : "Unable to load film details. Please try again.";
     root.innerHTML = `<div role="alert" class="max-w-xl mx-auto p-20 text-center text-sm text-ash"><p>${esc(message)}</p><div class="mt-5 flex flex-wrap justify-center gap-4">${err.status !== 404 ? '<button type="button" id="retry-film" class="px-4 py-2 border hairline text-bone">Try again</button>' : ""}<a href="/catalogue" data-link class="px-4 py-2 border hairline text-bone">Back to catalogue</a></div></div>`;
@@ -419,6 +434,7 @@ async function renderAdmin(root) {
       apiRequest("/api/admin/reports"),
     ]);
     const websites = await apiRequest("/api/viewing-websites").catch(()=>({items:[],unavailable:true}));
+    const requests = await apiRequest("/api/viewing-requests").catch(()=>({items:[],unavailable:true}));
     const st = { ...statsRes, draftFilms: filmsRes.items.filter(f => f.status === 'draft').length };
     root.innerHTML = `
       <div class="max-w-[1440px] mx-auto px-4 sm:px-8 py-12 space-y-8">
@@ -481,6 +497,7 @@ async function renderAdmin(root) {
           </div>
         </div>
 
+        <section class="border hairline bg-slatepaper p-6 space-y-4"><h2 class="editorial-serif text-3xl">Viewing requests</h2><div class="space-y-2">${requests.unavailable?"Database setup required.":requests.items.map(r=>`<div class="border hairline p-3 text-sm"><strong>${esc(r.film_title)}</strong> · ${esc(r.status)}<p>${esc(r.email||"Anonymous")}</p><p>${esc(r.message)}</p><p class="text-xs">${esc(r.created_at)}</p><button data-request-id="${esc(r.id)}" data-request-status="${r.status==="pending"?"resolved":"pending"}" class="text-brass">${r.status==="pending"?"Mark resolved":"Reopen"}</button></div>`).join("")||"No requests yet."}</div></section>
         <section class="border hairline bg-slatepaper p-6 space-y-4"><h2 class="editorial-serif text-3xl">Viewing Websites</h2><p class="text-xs">Shared across all movie pages. Authorized services only.</p>${websites.unavailable ? `<p>Database setup required.</p>` : `<div>${websites.items.map(w=>`<div class="p-2 border hairline">${esc(w.name)} · ${esc(w.url)} <button data-global-remove="${esc(w.id)}" class="text-vermilion">Remove</button></div>`).join("")}</div><form id="global-website" class="space-y-2"><input required name="name" placeholder="Website name" class="w-full p-2"/><input required name="url" type="url" placeholder="HTTPS website URL" class="w-full p-2"/><label class="block text-xs"><input required type="checkbox" name="authorized"/> Authorized viewing service</label><button class="px-4 py-2 bg-bone text-obsidian">Save website</button></form>`}</section>
         <section class="border hairline bg-slatepaper p-6 space-y-4">
           <h2 class="editorial-serif text-3xl">Manage archive</h2>
@@ -499,6 +516,7 @@ async function renderAdmin(root) {
 
     root.querySelector("#global-website")?.addEventListener("submit",async e=>{e.preventDefault();try{await apiRequest("/api/viewing-websites",{method:"POST",body:JSON.stringify({...Object.fromEntries(new FormData(e.target)),authorized:e.target.elements.authorized.checked})});renderAdmin(root);}catch(err){toast(err.message,"error");}});
     root.querySelectorAll("[data-global-remove]").forEach(b=>b.addEventListener("click",async()=>{if(!confirm("Remove website from all films?"))return;try{await apiRequest("/api/viewing-websites?id="+encodeURIComponent(b.dataset.globalRemove),{method:"DELETE"});renderAdmin(root);}catch(err){toast(err.message,"error");}}));
+    root.querySelectorAll("[data-request-id]").forEach(b=>b.addEventListener("click",async()=>{try{await apiRequest("/api/viewing-requests",{method:"PATCH",body:JSON.stringify({id:b.dataset.requestId,status:b.dataset.requestStatus})});renderAdmin(root);}catch(err){toast(err.message,"error");}}));
     const manageList = root.querySelector("#manage-list");
     const editor = root.querySelector("#manage-editor");
     const films = filmsRes.items;
