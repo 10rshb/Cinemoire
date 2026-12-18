@@ -75,6 +75,8 @@ export async function onRequestPost({ request, env }) {
   const spine = Number(maxRow?.m || 0) + 1;
   const id = `film-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   const slug = `${slugify(d.title)}-${d.releaseYear}`;
+  const existing = await db.prepare("SELECT id FROM films WHERE slug = ?").bind(slug).first();
+  if (existing) return errorResponse(409, "This movie already exists. Open Manage archive to update its poster or summary.");
 
   await db.prepare(`
     INSERT INTO films (id, spine_number, slug, title, original_title, release_year, country, language, runtime_minutes, synopsis, editorial_note, poster_url, trailer_url, is_featured, is_underrated, status)
