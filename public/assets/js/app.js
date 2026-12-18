@@ -316,7 +316,7 @@ async function renderCollections(root, slug = null) {
       const collections = readCollections(await apiRequest("/api/collections"));
       root.innerHTML = `
         <div class="max-w-[1440px] mx-auto px-4 sm:px-8 py-12 space-y-8">
-          <h1 class="editorial-serif text-5xl text-bone">Editorial Collections</h1>
+          <h1 class="editorial-serif text-5xl text-bone">Editorial Collections</h1><form id="collection-search" class="flex gap-2"><input name="q" type="search" aria-label="Search all movies" placeholder="Search movies by title, director or cast..." class="flex-1 min-w-0 px-3 py-2 text-sm"/><button class="px-4 py-2 bg-bone text-obsidian">Search</button></form>
           <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
             ${collections.length ? collections.map((c) => `
               <a href="/collections/${esc(c.slug)}" data-link class="p-6 border hairline bg-slatepaper hover:border-brass space-y-3">
@@ -338,12 +338,14 @@ async function renderCollections(root, slug = null) {
             <h1 class="editorial-serif text-5xl text-bone">${esc(c.title)}</h1>
             <p class="text-sm text-ash mt-3 max-w-2xl">${esc(c.description || c.subtitle)}</p>
           </div>
+          <form id="collection-search" class="flex gap-2"><input name="q" type="search" aria-label="Search all movies" placeholder="Search movies by title, director or cast..." class="flex-1 min-w-0 px-3 py-2 text-sm"/><button class="px-4 py-2 bg-bone text-obsidian">Search</button></form>
           ${films.length
             ? `<div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-6">${films.map(filmCard).join("")}</div>`
             : `<div class="p-12 border hairline bg-slatepaper text-sm text-ash">No films are currently filed under this collection yet.</div>`}
         </div>`;
       hydratePosters();
     }
+    root.querySelector("#collection-search")?.addEventListener("submit",e=>{e.preventDefault();state.filters={q:e.target.elements.q.value.trim(),page:1};history.pushState({},"","/films");renderCatalogue(root);});
   } catch (err) {
     root.innerHTML = `<div role="alert" class="p-20 text-center text-sm text-vermilion"><p>${esc(err.message)}</p><button type="button" id="retry-collections" class="mt-4 px-4 py-2 border hairline text-bone">Try again</button></div>`;
     root.querySelector("#retry-collections")?.addEventListener("click", () => renderCollections(root, slug));
