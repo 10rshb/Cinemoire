@@ -469,6 +469,37 @@ async function renderAdmin(root) {
           <div class="p-4 border hairline bg-slatepaper"><div class="mono-meta text-[10px] text-dim">OPEN REPORTS</div><div class="editorial-serif text-3xl text-vermilion">${st.openReports}</div></div>
         </div>
 
+        <section class="border hairline bg-slatepaper p-6 space-y-4" id="bulk-import-section">
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <div class="mono-meta text-[10px] text-brass">BULK IMPORT BUNDLE</div>
+              <h2 class="editorial-serif text-3xl">Import films in bulk</h2>
+              <p class="text-xs text-ash">Paste or upload up to 200 films as CSV or JSON. Start with title and year. Separate multiple names with semicolons. Use JSON for viewing links. Duplicates and invalid rows are skipped.</p><p class="text-xs text-brass">Films publish immediately unless you set status to draft. Preview first to check every row.</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" id="bulk-sample-csv" class="px-3 py-2 border hairline mono-meta text-[10px] hover:border-brass">SAMPLE CSV</button>
+              <button type="button" id="bulk-sample-json" class="px-3 py-2 border hairline mono-meta text-[10px] hover:border-brass">SAMPLE JSON</button>
+              <label class="px-3 py-2 border hairline mono-meta text-[10px] cursor-pointer hover:border-brass">
+                UPLOAD FILE
+                <input id="bulk-file" type="file" accept=".csv,.json,text/csv,application/json" class="hidden" />
+              </label>
+            </div>
+          </div>
+          <div class="flex gap-2 items-center">
+            <label for="bulk-format" class="mono-meta text-[10px] text-ash">FORMAT</label>
+            <select id="bulk-format" class="px-3 py-2 text-xs">
+              <option value="csv">CSV</option>
+              <option value="json">JSON array</option>
+            </select>
+          </div>
+          <textarea aria-label="Film bundle" id="bulk-input" rows="7" placeholder="title,year,director,country,language,runtime,genres,themes,collections,synopsis" class="w-full p-3 text-xs mono-meta bg-obsidian border hairline"></textarea>
+          <div class="flex flex-wrap gap-3">
+            <button type="button" id="bulk-preview-btn" class="px-4 py-2 border hairline mono-meta text-xs hover:border-brass">PREVIEW (DRY RUN)</button>
+            <button type="button" id="bulk-import-btn" class="px-5 py-2 bg-bone text-obsidian mono-meta text-xs hover:bg-brass">IMPORT BUNDLE</button>
+          </div>
+          <div id="bulk-result" aria-live="polite" class="text-xs space-y-2 max-h-96 overflow-y-auto"></div>
+        </section>
+
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
           <form id="admin-add-film" class="border hairline bg-slatepaper p-6 space-y-3">
             <div class="mono-meta text-[10px] text-brass">ADD FILM TO ARCHIVE</div><button type="button" id="tmdb-search" class="px-3 py-2 border hairline text-xs">FIND MOVIE METADATA</button><select id="tmdb-results" aria-label="Select matching movie" class="hidden w-full px-3 py-2 text-xs"></select><p class="text-xs text-ash">This product uses the TMDB API but is not endorsed or certified by TMDB. <a href="https://www.themoviedb.org/" target="_blank" rel="noopener">TMDB</a></p>
@@ -509,6 +540,8 @@ async function renderAdmin(root) {
 
         <section class="border hairline bg-slatepaper p-6 space-y-4"><h2 class="editorial-serif text-3xl">Viewing requests</h2><div class="space-y-2">${requests.unavailable?"Database setup required.":requests.items.map(r=>`<div class="border hairline p-3 text-sm"><strong>${esc(r.film_title)}</strong> · ${esc(r.status)}<p>${esc(r.email||"Anonymous")}</p><p>${esc(r.message)}</p><p class="text-xs">${esc(r.created_at)}</p><button data-request-id="${esc(r.id)}" data-request-status="${r.status==="pending"?"resolved":"pending"}" class="text-brass">${r.status==="pending"?"Mark resolved":"Reopen"}</button></div>`).join("")||"No requests yet."}</div></section>
         <section class="border hairline bg-slatepaper p-6 space-y-4"><h2 class="editorial-serif text-3xl">Viewing Websites</h2><p class="text-xs">Shared across all movie pages. Authorized services only.</p>${websites.unavailable ? `<p>Database setup required.</p>` : `<div>${websites.items.map(w=>`<div class="p-2 border hairline">${esc(w.name)} · ${esc(w.url)} <button data-global-remove="${esc(w.id)}" class="text-vermilion">Remove</button></div>`).join("")}</div><form id="global-website" class="space-y-2"><input required name="name" placeholder="Website name" class="w-full p-2"/><input required name="url" type="url" placeholder="HTTPS website URL" class="w-full p-2"/><label class="block text-xs"><input required type="checkbox" name="authorized"/> Authorized viewing service</label><button class="px-4 py-2 bg-bone text-obsidian">Save website</button></form>`}</section>
+
+
         <section class="border hairline bg-slatepaper p-6 space-y-4">
           <h2 class="editorial-serif text-3xl">Manage archive</h2>
           <input id="manage-search" placeholder="Search films by title or year" class="w-full px-3 py-2 text-sm" />
@@ -527,6 +560,108 @@ async function renderAdmin(root) {
     root.querySelector("#global-website")?.addEventListener("submit",async e=>{e.preventDefault();try{await apiRequest("/api/viewing-websites",{method:"POST",body:JSON.stringify({...Object.fromEntries(new FormData(e.target)),authorized:e.target.elements.authorized.checked})});renderAdmin(root);}catch(err){toast(err.message,"error");}});
     root.querySelectorAll("[data-global-remove]").forEach(b=>b.addEventListener("click",async()=>{if(!confirm("Remove website from all films?"))return;try{await apiRequest("/api/viewing-websites?id="+encodeURIComponent(b.dataset.globalRemove),{method:"DELETE"});renderAdmin(root);}catch(err){toast(err.message,"error");}}));
     root.querySelectorAll("[data-request-id]").forEach(b=>b.addEventListener("click",async()=>{try{await apiRequest("/api/viewing-requests",{method:"PATCH",body:JSON.stringify({id:b.dataset.requestId,status:b.dataset.requestStatus})});renderAdmin(root);}catch(err){toast(err.message,"error");}}));
+    // Bulk Import Bundle handlers
+    const bulkFormat = root.querySelector("#bulk-format");
+    const bulkInput = root.querySelector("#bulk-input");
+    const bulkResult = root.querySelector("#bulk-result");
+    const SAMPLE_CSV = `title,year,director,country,language,runtime,genres,themes,collections,synopsis,status
+Persona,1966,Ingmar Bergman,Sweden,Swedish,83,"Drama;Psychological","Identity;Silence",,"A nurse and her mute patient begin to blur identities at a seaside cottage.",published
+Chungking Express,1994,Wong Kar-wai,Hong Kong,Cantonese,102,"Drama;Romance","Longing;Urban Nights",,"Two melancholic Hong Kong policemen fall in love with women passing through their nights.",published`;
+    const SAMPLE_JSON = JSON.stringify([
+      {
+        title: "Persona",
+        year: 1966,
+        directors: ["Ingmar Bergman"],
+        country: "Sweden",
+        language: "Swedish",
+        runtimeMinutes: 83,
+        genres: ["Drama", "Psychological"],
+        themes: ["Identity", "Silence"],
+        synopsis: "A nurse and her mute patient begin to blur identities at a seaside cottage.",
+        status: "published"
+      }
+    ], null, 2);
+
+    root.querySelector("#bulk-sample-csv")?.addEventListener("click", () => {
+      bulkFormat.value = "csv";
+      bulkInput.value = SAMPLE_CSV;
+    });
+    root.querySelector("#bulk-sample-json")?.addEventListener("click", () => {
+      bulkFormat.value = "json";
+      bulkInput.value = SAMPLE_JSON;
+    });
+    root.querySelector("#bulk-file")?.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      let content;
+      try { content = await file.text(); } catch { bulkResult.textContent = "Could not read file."; return; }
+      bulkInput.value = content;
+      if (file.name.toLowerCase().endsWith(".json")) bulkFormat.value = "json";
+      else bulkFormat.value = "csv";
+      toast(`Loaded ${file.name}`);
+    });
+
+    function buildBulkPayload(dryRun) {
+      const raw = (bulkInput?.value || "").trim();
+      if (!raw) throw new Error("Paste CSV/JSON or upload a file first.");
+      if (bulkFormat.value === "json") {
+        let parsed;
+        try { parsed = JSON.parse(raw); } catch { throw new Error("Invalid JSON syntax."); }
+        const films = Array.isArray(parsed) ? parsed : parsed?.films ?? parsed?.json;
+        if (!Array.isArray(films) || !films.length) throw new Error("JSON must be an array of film objects.");
+        return { films, dryRun };
+      }
+      return { csv: raw, dryRun };
+    }
+
+    function renderBulkSummary(res, isDry) {
+      if (!bulkResult) return;
+      const errs = (res.errors || []).map((e) => `<div class="text-vermilion">Row ${e.row}: ${esc(e.error)}</div>`).join("");
+      const skips = (res.skippedItems || []).map((s) => `<div class="text-dim">Skipped row ${s.row}: ${esc(s.title)} (${s.year}) — ${esc(s.reason)}</div>`).join("");
+      const items = (isDry ? res.preview : res.importedItems) || [];
+      const preview = items.length
+        ? `<div class="border hairline bg-obsidian p-3 space-y-1 max-h-48 overflow-y-auto">${items.map((f) => `<div>Row ${f.row} · <strong>${esc(f.title)}</strong> (${f.year}) · ${isDry ? esc((f.directors || []).join(", ") || "No director") : "Imported"} · ${esc(f.status)}</div>`).join("")}</div>`
+        : "";
+      const head = isDry
+        ? `Preview: <strong>${res.toImport}</strong> to import · <strong>${res.skipped}</strong> duplicate(s) skipped · <strong>${(res.errors || []).length}</strong> error(s)`
+        : `Done: <strong>${res.imported}</strong> imported · <strong>${res.skipped}</strong> duplicate(s) skipped · <strong>${(res.errors || []).length}</strong> error(s)`;
+      bulkResult.innerHTML = `<div class="p-3 border hairline bg-obsidian mono-meta text-brass">${head}</div>${preview}${skips}${errs}`;
+    }
+
+    const section = root.querySelector("#bulk-import-section");
+    const previewButton = section.querySelector("#bulk-preview-btn");
+    const importButton = section.querySelector("#bulk-import-btn");
+    function clearSummary() { bulkResult.textContent = ""; }
+    section.addEventListener("input", clearSummary);
+    section.querySelectorAll("#bulk-sample-json,#bulk-sample-csv").forEach(btn => btn.addEventListener("click", clearSummary));
+    async function submitBundle(dryRun) {
+      try {
+        const payload = buildBulkPayload(dryRun);
+        section.querySelectorAll("button,input,textarea,select").forEach(el => el.disabled = true);
+        bulkResult.textContent = dryRun ? "Checking films…" : "Saving films…";
+        const res = await apiRequest("/api/admin/import", { method:"POST", body:JSON.stringify(payload) });
+        renderBulkSummary(res, dryRun);
+        if (!dryRun && res.imported > 0) {
+          const summary = bulkResult.innerHTML;
+          const input = bulkInput.value, format = bulkFormat.value;
+          await renderAdmin(root);
+          const refreshed = root.querySelector("#bulk-result");
+          if (refreshed) {
+            refreshed.innerHTML = summary;
+            root.querySelector("#bulk-input").value = input;
+            root.querySelector("#bulk-format").value = format;
+          }
+          toast("Imported " + res.imported + " film(s).");
+        }
+      } catch (err) {
+        bulkResult.textContent = err.message;
+      } finally {
+        section.querySelectorAll("button,input,textarea,select").forEach(el => el.disabled = false);
+      }
+    }
+    previewButton.addEventListener("click", () => submitBundle(true));
+    importButton.addEventListener("click", () => submitBundle(false));
+
     const manageList = root.querySelector("#manage-list");
     const editor = root.querySelector("#manage-editor");
     const films = filmsRes.items;
