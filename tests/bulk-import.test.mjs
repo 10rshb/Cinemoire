@@ -195,3 +195,50 @@ test("Admin upload, preview, import and invalid JSON feedback", async () => {
   await handlers["#bulk-preview-btnclick"]();
   assert.match(fields["#bulk-result"].textContent,/Invalid JSON/);
 });
+
+import { parseTitles, chooseMatch, lookup } from "../public/assets/js/tmdb-bundle.js";
+import { onRequestGet as metadata } from "../functions/api/admin/metadata.js";
+
+test("Title paste supports years, comma titles, remakes and 200 entries", () => {
+  const rows = parseTitles('title,year\nDune\nDune (2021)\nDune,1984\nParis, Texas\n1917');
+  const items = [{title:"Dune",year:"1984"},{title:"Dune",year:"2021"}];
+  assert.equal(chooseMatch(rows[0],items),null);
+  assert.equal(chooseMatch(rows[1],items),items[1]);
+  assert.equal(chooseMatch(rows[2],items),items[0]);
+  assert.equal(chooseMatch(rows[3],items),null);
+  assert.equal(rows[3].title,"Paris, Texas");
+  assert.equal(rows[4].title,"1917");
+  assert.equal(parseTitles("Film\n".repeat(200)).length,200);
+  assert.throws(()=>parseTitles("Film\n".repeat(201)));
+});
+
+test("Authenticated TMDB search through preview, cast, poster, and duplicate check",async t => {
+  const {env,makeReq,DB}=await setupEnv();
+  env.TMDB_ACCESS_TOKEN="mock-token";
+  const headers=makeReq({}).headers;
+  t.mock.method(globalThis,"fetch",async(url,opts)=>{
+    assert.equal(opts.headers.Authorization,"Bearer mock-token");
+    if(url.includes("search/movie")) {
+      assert.equal(new URL(url).searchParams.get("year"),"2021");
+      return Response.json({results:[{id:10,title:"Dune",release_date:"2021-01-01"}]});
+    }
+    return Response.json({title:"Dune",original_title:"Dune",release_date:"2021-01-01",runtime:155,
+      overview:"Synopsis",poster_path:"/sample.jpg",genres:[{name:"Drama"}],
+      credits:{cast:[{name:"Actor"}],crew:[{job:"Director",name:"Director"}]}});
+  });
+  const request=async path=>{
+    const response=await metadata({request:new Request("https://cinemoire.pages.dev"+path,{headers}),env});
+    assert.equal(response.status,200);
+    return response.json();
+  };
+  const [row]=parseTitles("Dune (2021)");
+  await lookup(row,request);
+  assert.deepEqual(row.film.cast,["Actor"]);
+  assert.equal(row.film.posterUrl,"https://image.tmdb.org/t/p/w500/sample.jpg");
+  const post=async dryRun=>(await importPost({env,request:makeReq({films:[row.film],dryRun})})).json();
+  assert.equal((await post(true)).toImport,1);
+  assert.equal(DB.raw.prepare("SELECT COUNT(*) c FROM films").get().c,0);
+  assert.equal((await post(false)).imported,1);
+  assert.equal(DB.raw.prepare("SELECT COUNT(*) c FROM film_people").get().c,2);
+  assert.equal((await post(true)).skipped,1);
+});

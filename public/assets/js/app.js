@@ -1,3 +1,4 @@
+import { setupTitles } from "./tmdb-bundle.js";
 import { apiRequest } from "./api.js";
 import { hydratePosters, getCachedPoster } from "./posters.js";
 
@@ -469,6 +470,21 @@ async function renderAdmin(root) {
           <div class="p-4 border hairline bg-slatepaper"><div class="mono-meta text-[10px] text-dim">OPEN REPORTS</div><div class="editorial-serif text-3xl text-vermilion">${st.openReports}</div></div>
         </div>
 
+        <section class="border hairline bg-slatepaper p-6 space-y-4" id="titles-section">
+          <div class="mono-meta text-[10px] text-brass">QUICK IMPORT · TMDB</div>
+          <h2 class="editorial-serif text-3xl">Paste movie names</h2>
+          <p class="text-sm text-ash">One film per line, up to 200. Add a year in brackets to narrow the search. Review posters and details before importing.</p>
+          <textarea id="titles-input" aria-label="Movie names" rows="5" placeholder="Interstellar&#10;Dune (2021)&#10;Parasite" class="w-full p-3 text-sm bg-obsidian border hairline"></textarea>
+          <button type="button" id="titles-find" class="px-4 py-3 bg-bone text-obsidian mono-meta text-xs hover:bg-brass">Find movies on TMDB</button>
+          <p id="titles-info" aria-live="polite" class="text-xs text-brass"></p>
+          <div id="titles-result" class="text-xs space-y-2 overflow-y-auto" style="max-height:26rem"></div>
+          <div class="flex flex-wrap items-center gap-3">
+            <label class="text-xs">Import as <select id="titles-status" class="p-2"><option value="published">Published</option><option value="draft">Draft</option></select></label>
+            <button type="button" id="titles-ready" disabled class="px-4 py-3 border hairline text-xs hover:border-brass disabled:opacity-50">Preview matches</button>
+          </div>
+          <p class="text-xs text-ash">Preview fills the bundle below. Only Import Bundle saves films. This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+        </section>
+
         <section class="border hairline bg-slatepaper p-6 space-y-4" id="bulk-import-section">
           <div class="flex flex-wrap items-end justify-between gap-3">
             <div>
@@ -560,6 +576,15 @@ async function renderAdmin(root) {
     root.querySelector("#global-website")?.addEventListener("submit",async e=>{e.preventDefault();try{await apiRequest("/api/viewing-websites",{method:"POST",body:JSON.stringify({...Object.fromEntries(new FormData(e.target)),authorized:e.target.elements.authorized.checked})});renderAdmin(root);}catch(err){toast(err.message,"error");}});
     root.querySelectorAll("[data-global-remove]").forEach(b=>b.addEventListener("click",async()=>{if(!confirm("Remove website from all films?"))return;try{await apiRequest("/api/viewing-websites?id="+encodeURIComponent(b.dataset.globalRemove),{method:"DELETE"});renderAdmin(root);}catch(err){toast(err.message,"error");}}));
     root.querySelectorAll("[data-request-id]").forEach(b=>b.addEventListener("click",async()=>{try{await apiRequest("/api/viewing-requests",{method:"PATCH",body:JSON.stringify({id:b.dataset.requestId,status:b.dataset.requestStatus})});renderAdmin(root);}catch(err){toast(err.message,"error");}}));
+    setupTitles(root.querySelector("#titles-section"), apiRequest, async films => {
+      if (previewButton.disabled) return;
+      if (bulkInput.value.trim() && !confirm("Replace the text in the CSV/JSON box with these matches? Saved films will stay unchanged.")) return;
+      bulkFormat.value = "json";
+      bulkInput.value = JSON.stringify(films,null,2);
+      await submitBundle(true);
+      bulkResult.scrollIntoView({block:"center"});
+    });
+
     // Bulk Import Bundle handlers
     const bulkFormat = root.querySelector("#bulk-format");
     const bulkInput = root.querySelector("#bulk-input");

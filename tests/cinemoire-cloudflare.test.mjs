@@ -329,7 +329,7 @@ test("Film-detail API contract renders film, authorized links, related titles an
   assert.match(root.innerHTML,/Test platform/);
   assert.match(root.innerHTML,/Related title/);
   payload={film:data,related:data.related}; await render(); assert.match(root.innerHTML,/Rush Hour 2/);
-  payload={...data,viewingLinks:[],related:[]}; await render(); assert.match(root.innerHTML,/Verified authorized viewing links are currently unavailable/);
+  payload={...data,viewingLinks:[],related:[]}; await render(); assert.match(root.innerHTML,/No film-specific viewing link has been added yet/);
   payload={}; await render(); assert.match(root.innerHTML,/Try again/);
   failure=Object.assign(new Error("Film not found"),{status:404}); await render(); assert.match(root.innerHTML,/not available in the public archive/);
   assert.doesNotMatch(root.innerHTML,/Cannot read properties/);
