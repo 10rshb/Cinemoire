@@ -86,6 +86,69 @@ function filmCard(f) {
     </article>`;
 }
 
+function publicSearchBar(label) {
+  return `<form role="search" aria-label="${label}" class="archive-find">
+    <div class="archive-line">
+      <input type="search" aria-label="Search movies, directors, actors or genres" placeholder="Search movies, directors, actors, genres…" maxlength="180" autocomplete="off">
+      <button type="submit" aria-label="Search catalogue"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M16 16l6 6"/></svg></button>
+    </div>
+    <div class="archive-hits" aria-live="polite"></div>
+  </form>`;
+}
+
+function bindPublicSearch(form, close) {
+  if (!form) return;
+  const input = form.querySelector("input");
+  const hits = form.querySelector(".archive-hits");
+  let timer, controller;
+  function reset() {
+    clearTimeout(timer);
+    controller?.abort();
+    hits.innerHTML = "";
+  }
+  function submit() {
+    const q = input.value.trim();
+    if (!q) return input.focus();
+    reset();
+    state.filters = { q, page:1, sort:"spine-asc" };
+    navigate("/films");
+  }
+  form.onsubmit = e => { e.preventDefault(); submit(); };
+  form.onkeydown = e => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      reset();
+      if (close) close();
+      else { input.value = ""; input.focus(); }
+    }
+  };
+  input.oninput = () => {
+    reset();
+    const q = input.value.trim();
+    if (!q) return;
+    controller = new AbortController();
+    const signal = controller.signal;
+    timer = setTimeout(async () => {
+      hits.textContent = "Searching…";
+      try {
+        const data = await apiRequest("/api/films?limit=5&q=" + encodeURIComponent(q), {signal});
+        if (signal.aborted || !form.isConnected) return;
+        if (!data.items.length) {
+          hits.textContent = "No films found. Try another title, actor or director.";
+          return;
+        }
+        hits.innerHTML = data.items.map(f => `<a data-link href="/films/${encodeURIComponent(f.slug)}">
+          <span><strong class="editorial-serif">${esc(f.title)}</strong> <small class="mono-meta text-brass">${esc(f.releaseYear)}</small>
+          <span class="block text-ash">${esc((f.directors || []).join(", "))}</span></span><span aria-hidden="true" class="text-brass">↗</span></a>`).join("") +
+          `<button type="submit" class="text-brass py-3">View all results (${Number(data.total)}) →</button>`;
+      } catch {
+        if (!signal.aborted) hits.textContent = "Suggestions unavailable. Press Enter to search the catalogue.";
+      }
+    }, 250);
+  };
+  return reset;
+}
+
 async function renderHome(root) {
   root.innerHTML = `<div class="max-w-[1440px] mx-auto px-4 sm:px-8 py-20 mono-meta text-xs text-dim">LOADING ARCHIVE...</div>`;
   try {
@@ -116,6 +179,7 @@ async function renderHome(root) {
           </div>
         </section>` : ""}
 
+      <div class="border-b hairline" id="home-search">${publicSearchBar("Homepage catalogue search")}</div>
       <section class="max-w-[1440px] mx-auto px-4 sm:px-8 py-14 border-b hairline">
         <div class="flex justify-between items-end mb-8">
           <div>
@@ -145,6 +209,7 @@ async function renderHome(root) {
             </a>`).join("")}
         </div>
       </section>`;
+    bindPublicSearch(root.querySelector("#home-search form"));
     hydratePosters();
   } catch (err) {
     root.innerHTML = `<div class="max-w-xl mx-auto px-4 py-24 text-center space-y-3"><div class="mono-meta text-xs text-vermilion">DATABASE CONNECTION ERROR</div><p class="text-sm text-ash">${esc(err.message)}</p></div>`;
@@ -794,6 +859,8 @@ function render() {
   const root = document.getElementById("app-root");
   const path = window.location.pathname.replace(/\/+$/, "") || "/";
   document.getElementById("mobile-drawer")?.classList.add("hidden");
+  closeQuick();
+  searchToggle.hidden = path !== "/" && path !== "/index.html";
   if (path === "/" || path === "/index.html") renderHome(root);
   else if (path === "/films") renderCatalogue(root);
   else if (path.startsWith("/films/")) renderFilmDetail(root, decodeURIComponent(path.slice(7)));
@@ -820,6 +887,36 @@ document.addEventListener("click", async (e) => {
       toast("Broken-link report sent to administrator.");
     } catch (err) { toast(err.message, "error"); }
   }
+});
+
+const searchToggle = document.getElementById("archive-toggle");
+const searchPanel = document.getElementById("archive-panel");
+searchPanel.innerHTML = publicSearchBar("Quick search");
+const quickForm = searchPanel.querySelector("form");
+const clearQuick = bindPublicSearch(quickForm, () => {
+  closeQuick();
+  searchToggle.focus();
+});
+function closeQuick() {
+  clearQuick();
+  quickForm.reset();
+  searchPanel.hidden = true;
+  searchToggle.setAttribute("aria-expanded","false");
+  searchToggle.setAttribute("aria-label","Search films");
+}
+searchToggle.onclick = () => {
+  if (!searchPanel.hidden) return closeQuick();
+  document.getElementById("mobile-drawer").classList.add("hidden");
+  searchPanel.hidden = false;
+  searchToggle.setAttribute("aria-expanded","true");
+  searchToggle.setAttribute("aria-label","Close search");
+  quickForm.querySelector("input").focus();
+};
+document.addEventListener("click", e => {
+  if (!searchPanel.hidden && !searchPanel.contains(e.target) && !searchToggle.contains(e.target)) closeQuick();
+});
+document.addEventListener("focusin", e => {
+  if (!searchPanel.hidden && !searchPanel.contains(e.target) && !searchToggle.contains(e.target)) closeQuick();
 });
 
 document.getElementById("btn-random-top")?.addEventListener("click", async () => {

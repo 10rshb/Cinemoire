@@ -34,6 +34,26 @@
     };
   </script>
   <link rel="stylesheet" href="/assets/css/app.css" />
+  <style>
+    #archive-toggle{width:42px;height:44px;color:#c2a267;display:grid;place-items:center}
+    #archive-toggle[hidden],#archive-panel[hidden],#archive-toggle[aria-expanded=false] .close-mark,#archive-toggle[aria-expanded=true] .find-mark{display:none}
+    #archive-toggle:hover,.archive-find button:hover{color:#ece9e2}
+    #archive-panel{background:#101012;border-top:1px solid #2b2b2e;max-height:70dvh;overflow:auto;animation:open-search .18s ease-out}
+    @keyframes open-search{from{opacity:0;transform:translateY(-6px)}}
+    @media(prefers-reduced-motion:reduce){#archive-panel{animation:none}}
+    .archive-find{max-width:896px;margin:auto;padding:20px 32px}
+    .archive-line{display:flex;align-items:center;border-bottom:1px solid #817053}
+    .archive-line:focus-within{border-color:#c2a267}
+    .archive-find .archive-line input{background:transparent;color:#ece9e2;border:0;border-radius:0;outline:none;box-shadow:none;font-size:18px;flex:1;min-width:0;padding:14px 0}
+    .archive-line input::placeholder{color:#a09c94}
+    .archive-line button{order:-1;color:#c2a267;padding:12px 16px 12px 0}
+    .archive-hits{font-size:14px;color:#a09c94;overflow-wrap:anywhere}
+    .archive-hits:not(:empty){padding-top:12px}
+    .archive-hits a{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #2b2b2e;padding:10px 4px}
+    .archive-hits a:hover,.archive-hits a:focus-visible{background:#1a1a1e}
+    .archive-hits strong{font-size:24px;color:#ece9e2;margin-right:12px}
+    @media(max-width:640px){.archive-find{padding:15px 16px}.archive-find .archive-line input{font-size:16px}header:has(#archive-toggle:not([hidden]))>div:first-child,header:has(#archive-toggle:not([hidden])) .archive-actions{gap:5px}}
+  </style>
 </head>
 <body class="bg-obsidian text-bone min-h-screen flex flex-col selection:bg-vermilion selection:text-bone">
   <a href="#app-root" class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 bg-bone text-obsidian px-4 py-2 text-xs mono-meta">Skip to main content</a>
@@ -65,11 +85,18 @@
           <a href="/suggest" data-link data-nav="suggest" class="nav-link text-ash hover:text-bone py-1">Suggest</a>
         </nav>
       </div>
-      <div class="flex items-center gap-3">
+      <div class="archive-actions flex items-center gap-3">
+        <button hidden id="archive-toggle" type="button" aria-label="Search films" aria-expanded="false" aria-controls="archive-panel">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <g class="find-mark"><circle cx="10" cy="10" r="7.5"/><path d="M16 16l6 6"/></g>
+            <path class="close-mark" d="M4 4l16 16M4 20L20 4"/>
+          </svg>
+        </button>
         <a href="/admin" data-link data-nav="admin" class="nav-link mono-meta text-[11px] uppercase px-3 py-1.5 border hairline text-ash hover:text-bone">Admin</a>
         <button id="btn-mobile-menu" type="button" class="lg:hidden px-2.5 py-1.5 border hairline text-xs mono-meta text-bone" aria-expanded="false" aria-label="Toggle menu">MENU</button>
       </div>
     </div>
+    <div hidden id="archive-panel"></div>
     <div id="mobile-drawer" class="hidden lg:hidden bg-slatepaper border-t hairline px-4 py-4 space-y-2 text-sm">
       <a href="/" data-link class="block py-2 border-b hairline text-bone">Journal</a>
       <a href="/films" data-link class="block py-2 border-b hairline text-bone">Catalogue</a>
@@ -108,6 +135,6 @@
   </div>
   <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
 
-  <script type="module" src="/assets/js/app.js?v=tmdb-bundle-1"></script>
+  <script type="module" src="/assets/js/app.js?v=public-search-1"></script>
 </body>
 </html>
